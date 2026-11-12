@@ -1,0 +1,90 @@
+local _, BS = ...
+BINDING_HEADER_BAGSTEWARD = "Bag Steward"
+BINDING_NAME_BAGSTEWARD_REVIEW = "Toggle bag / vendor / AH review"
+BINDING_NAME_BAGSTEWARD_OPTIONS = "Open settings"
+
+function BS.UpdateBroker()
+    if not BS.broker then return end
+    local row = BS.ranked[1]
+    if row then
+        BS.broker.icon = row.item.icon or 133784
+        BS.broker.text = row.item.name .. " x" .. row.count .. " " ..
+            (row.unknown and "?" or BS.Money(row.loss)) .. (row.item.special and " (specialty slot)" or "")
+    else
+        BS.broker.icon = 133784
+        BS.broker.text = #BS.rows > 0 and "All kept" or "No items"
+    end
+end
+
+function BS.RegisterBaganator()
+    if BS.bagRegistered or not Baganator or not Baganator.API or not Baganator.API.RegisterCornerWidget then return end
+    Baganator.API.RegisterCornerWidget("Bag Steward: AH / vendor / DE", "bagsteward_route",
+        function(frame, details)
+            if not BS.initialized or not BS.db.bagMarks then return false end
+            local loc = details.itemLocation
+            if not loc then return false end
+            local bag, slot = loc.bagID, loc.slotIndex
+            if not bag and loc.GetBagAndSlot then bag, slot = loc:GetBagAndSlot() end
+            if bag == nil or slot == nil then return false end
+            local row = BS.bySlot[bag .. ":" .. slot]
+            if not row or row.item.id ~= details.itemID or
+                (details.itemLink and row.item.link ~= details.itemLink) or
+                (details.guid and row.item.guid and details.guid ~= row.item.guid) then return false end
+            frame.label:SetText(BS.Color(BS.marks[row.verdict], row.verdict))
+            return true
+        end,
+        function(parent)
+            local f = CreateFrame("Frame", nil, parent)
+            f:SetSize(14,14); f.padding = 0.1
+            f.bg = f:CreateTexture(nil, "BACKGROUND"); f.bg:SetAllPoints()
+            f.bg:SetColorTexture(0,0,0,0.85)
+            f.label = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            f.label:SetAllPoints(); f.label:SetJustifyH("CENTER")
+            return f
+        end, {corner = "top_left", priority = 1}, true)
+    BS.bagRegistered = true
+end
+
+function BS.UpdateMinimap()
+    local icon = LibStub and LibStub("LibDBIcon-1.0", true)
+    if not icon or not BS.broker or not BS.initialized then return end
+    BS.char.minimap.hide = not BS.db.minimapButton
+    if not icon:IsRegistered("BagSteward") then icon:Register("BagSteward", BS.broker, BS.char.minimap)
+    else icon:Refresh("BagSteward", BS.char.minimap) end
+end
+
+function BS.RegisterIntegrations()
+    local ldb = LibStub and LibStub("LibDataBroker-1.1", true)
+    if ldb then
+        BS.broker = ldb:NewDataObject("BagSteward", {
+            type = "data source", label = "Bag Steward", text = "Scanning bags", icon = 133784,
+            OnClick = function(_, button)
+                if BS.QuickItemClick(BS.ranked[1],button) then return
+                elseif button == "RightButton" then BS.OpenOptions()
+                elseif button == "LeftButton" then BS.ToggleReview() end
+            end,
+            OnTooltipShow = function(t)
+                t:AddLine("Bag Steward", 0.5, 0.8, 1)
+                t:AddLine(string.format("%d/%d general slots free. Ranked by whole-stack loss.",
+                    BS.free or 0, BS.total or 0), 1,1,1)
+                for n = 1, math.min(8, #BS.ranked) do
+                    local row = BS.ranked[n]
+                    t:AddDoubleLine(n .. ". " .. row.item.name .. " x" .. row.count,
+                        (row.unknown and "Uncertain" or BS.Money(row.loss)) .. "  " ..
+                        BS.Color(BS.marks[row.verdict], row.verdict))
+                end
+                t:AddLine("Food, consumables and soulbound items are considered.", 0.8,0.8,0.8)
+                t:AddLine("Excluded: " .. (BS.db.ignoreQuest and "quest items; " or "") ..
+                    (BS.db.ignoreTools and "profession tools; " or "") .. "manual ignores.", 0.8,0.8,0.8)
+                t:AddLine("Unknowns sort last. Drag the minimap button to move it.", 0.8,0.8,0.8)
+                t:AddLine("Left: review  |  Shift-left: drop (confirmation by default)", 0.6,1,0.6)
+                t:AddLine("Right: settings  |  Ctrl-right: keep candidate", 0.6,1,0.6)
+                t:AddLine("Ctrl-left: sell candidate at vendor (confirmation by default)",0.6,1,0.6)
+                t:AddLine("Enable text in your LDB display for candidate and stack value.", 0.8,0.8,0.8)
+            end,
+        })
+    end
+    BS.UpdateMinimap()
+    BS.RegisterBaganator()
+    BS.UpdateBroker()
+end
