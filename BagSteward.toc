@@ -3,6 +3,7 @@
 ## Notes: Stack-value discard advice and AH/vendor/disenchant review, with LibDataBroker and Baganator.
 ## Author: Brian & Codex
 ## Version: 0.1.8
+## X-Curse-Project-ID: 1799860
 ## OptionalDeps: Auctionator, TradeSkillMaster, Baganator, Bazooka, QuestieDB, Questie, RXPGuides
 ## SavedVariables: BagStewardDB
 ## SavedVariablesPerCharacter: BagStewardCharDB
