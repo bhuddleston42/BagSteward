@@ -22,6 +22,11 @@ jobs:
           find . -name '*.lua' -not -path './.git/*' -print0 | xargs -0 -n1 luac5.1 -p
           awk '/^[^#[:space:]]/ { gsub(/\\/, "/"); sub(/\r$/, ""); print }' BagSteward.toc |
             while IFS= read -r file; do test -f "$file" || exit 1; done
+          if grep -iqE '^[[:space:]]*Bindings\.xml[[:space:]]*$' BagSteward.toc; then
+            echo 'WoW loads Bindings.xml automatically. Remove it from BagSteward.toc.'
+            exit 1
+          fi
+          test -f Bindings.xml
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             version=$(awk '/^## Version: / { print $3 }' BagSteward.toc)
             [[ "$GITHUB_REF_NAME" == "v$version" ]]

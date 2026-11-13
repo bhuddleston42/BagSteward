@@ -1,4 +1,4 @@
 <Bindings>
-    <Binding name="BAGSTEWARD_REVIEW" header="BAGSTEWARD">BagSteward.ToggleReview()</Binding>
-    <Binding name="BAGSTEWARD_OPTIONS">BagSteward.OpenOptions()</Binding>
+    <Binding name="BAGSTEWARD_REVIEW" category="Bag Steward">BagSteward.ToggleReview()</Binding>
+    <Binding name="BAGSTEWARD_OPTIONS" category="Bag Steward">BagSteward.OpenOptions()</Binding>
 </Bindings>

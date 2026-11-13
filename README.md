@@ -1,4 +1,4 @@
-# Bag Steward 0.1.8 — WoW Forever
+# Bag Steward 0.1.9 — WoW Forever
 
 One financial appraisal for two jobs: choosing a stack to discard when bags fill up, and deciding what to auction, vendor, or disenchant.
 

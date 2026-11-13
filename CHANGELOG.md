@@ -1,3 +1,7 @@
+## 0.1.9
+
+- Fixed startup XML warnings in WoW Forever. The game loads Bag Steward's two keybinds automatically and shows them under Bag Steward.
+
 ## 0.1.8
 
 First public release for World of Warcraft: Forever.

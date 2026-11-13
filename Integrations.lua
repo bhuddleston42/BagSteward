@@ -1,5 +1,4 @@
 local _, BS = ...
-BINDING_HEADER_BAGSTEWARD = "Bag Steward"
 BINDING_NAME_BAGSTEWARD_REVIEW = "Toggle bag / vendor / AH review"
 BINDING_NAME_BAGSTEWARD_OPTIONS = "Open settings"
 

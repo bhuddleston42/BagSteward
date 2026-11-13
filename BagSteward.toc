@@ -2,7 +2,7 @@
 ## Title: Bag Steward
 ## Notes: Stack-value discard advice and AH/vendor/disenchant review, with LibDataBroker and Baganator.
 ## Author: Brian & Codex
-## Version: 0.1.8
+## Version: 0.1.9
 ## X-Curse-Project-ID: 1799860
 ## OptionalDeps: Auctionator, TradeSkillMaster, Baganator, Bazooka, QuestieDB, Questie, RXPGuides
 ## SavedVariables: BagStewardDB
@@ -18,4 +18,3 @@ QuestNeeds.lua
 Core.lua
 UI.lua
 Integrations.lua
-Bindings.xml
