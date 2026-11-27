@@ -10,3 +10,5 @@ ignore:
   - tests
   - tools
   - assets
+optional-dependencies:
+  - 1711215-itemtree
