@@ -63,13 +63,13 @@ The panel and K/V/A badges share the same stack-specific decision. A disposal co
 
 The selected evaluator now drives both the loot helper and Daylight K/V/A badges. The default **Practical / ItemTree facts** uses ItemTree facts, with no automatic gear Keep for future training or levels when the client confirms the item is not usable now. Explicit manual keeps, current quest reserves and profession tools remain protected. **ItemTree** (unchanged verdicts) and **Bag Steward appraisal** (the previous model) are alternatives in settings; only one runs at a time. Missing provider data stays Unknown.
 
-**Ctrl+D toggles Make room open or closed; it never deletes.** The same panel opens below the loot window when general bags are full. It compares whole stacks and explains whether leaving the incoming loot is better. Drop shown stack opens a named confirmation and revalidates the stack, cursor and loot before disposal. Keep applies to all copies on this character. Next only changes the displayed candidate. Recent history distinguishes Requested, confirmed Deleted/Sold, and Not confirmed; requests are not reported as completed without a matching bag change.
+**When enabled in settings, Ctrl+D toggles Make room open or closed; it never deletes.** The same panel opens below the loot window when general bags are full. It compares whole stacks and explains whether leaving the incoming loot is better. Drop shown stack opens a named confirmation and revalidates the stack, cursor and loot before disposal. Keep applies to all copies on this character. Next only changes the displayed candidate. Recent history distinguishes Requested, confirmed Deleted/Sold, and Not confirmed; requests are not reported as completed without a matching bag change.
 
-RXP automatic discarding is turned off while Bag Steward owns review; its previous profile setting is retained for undo. Existing saved binding maps are not rewritten: Ctrl+D uses a runtime override. The shared SAM migration selects Bag Steward and ItemTree in every full Play preset, disables the two duplicate discard helpers, and preserves unrelated selections and optional Parts. New full presets inherit the same migration.
+Pausing RXP automatic discarding is optional. Its previous setting is retained for undo. The optional Ctrl+D shortcut uses a runtime override and leaves saved binding maps intact.
 
 The earlier valuation model described below applies only when **Bag Steward appraisal** is explicitly selected. No items are automatically deleted or sold by Bag Steward.
 
-# Bag Steward 0.1.9 — WoW Forever
+# Bag Steward appraisal reference
 
 One financial appraisal for two jobs: choosing a stack to discard when bags fill up, and deciding what to auction, vendor, or disenchant.
 
