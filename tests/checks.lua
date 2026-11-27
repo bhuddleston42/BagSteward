@@ -132,6 +132,14 @@ for _,file in ipairs({"Engine.lua","Prices.lua","QuestNeeds.lua","Providers.lua"
 end
 local checks=0
 local function check(ok,message) assert(ok,message);checks=checks+1 end
+BagStewardDB={duration=1,evaluator="legacy",confirmDrop=false,sharedGuidanceMigration=true}
+BS.Initialize()
+check(BS.db.duration==1 and BS.db.evaluator=="legacy" and BS.db.confirmDrop==false,"existing appraisal and confirmation preferences survive public update")
+check(BS.db.makeRoomHotkey and BS.db.pauseRXPDiscard,"existing shared-guidance users retain controls")
+BagStewardDB={makeRoomHotkey=false,pauseRXPDiscard=false,sharedGuidanceMigration=true}
+BS.Initialize()
+check(not BS.db.makeRoomHotkey and not BS.db.pauseRXPDiscard,"explicit opt-outs survive initialization")
+BagStewardDB={}
 BS.Initialize()
 BS.UpdateBroker=noop
 BS.CreateUI()
