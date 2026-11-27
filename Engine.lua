@@ -1,17 +1,18 @@
 local _, BS = ...
 _G.BagSteward = BS
-BS.VERSION = "0.1.9"
+BS.VERSION = "0.4.0"
 BS.defaults = {
-    autoVendor = true, autoAH = true, lootHelper = true, bagMarks = true,
+    evaluator = "practical", autoVendor = true, autoAH = true, lootHelper = true, bagMarks = true,
+    makeRoomHotkey = false, pauseRXPDiscard = false,
     minimapButton = true, ignoreQuest = true, ignoreTools = true,
-    confirmDrop = true, confirmSell = true, duration = 1, attempts = 2,
+    confirmDrop = true, confirmSell = true, duration = 3, attempts = 2,
     ahCut = 0.05, defaultSaleRate = 0.35, minGain = 100, relativeGain = 0.25,
     copperPerHour = 0, secondsPerListing = 15, deSeconds = 5,
     deRealization = 0.85, depositFloor = 100, maxAge = 3,
 }
 BS.colors = {AH = "ff77bbff", Vendor = "ffffcc66", DE = "ffc68cff",
-    Keep = "ff88dd88", Review = "ffbbbbbb"}
-BS.marks = {AH = "A", Vendor = "V", DE = "D", Keep = "K", Review = "?"}
+    Keep = "ff88dd88", Bank = "ffc7a3ff", Review = "ffbbbbbb"}
+BS.marks = {AH = "A", Vendor = "V", DE = "D", Keep = "K", Bank = "B", Review = "?"}
 
 -- Reusable profession-tool item IDs, checked against the installed Forever
 -- 1.60.1 tool data. Raw rods, vials and other consumed materials are not tools.
@@ -29,8 +30,15 @@ function BS.IsProfessionTool(id, classID, subClassID)
     return professionClass ~= nil and classID == professionClass or false
 end
 
+function BS.IsQuestKept(item, cfg, released)
+    return cfg.ignoreQuest and item.quest and not (released and released[item.id])
+end
+
+function BS.IsKept(row)
+    return row and (row.verdict=="Keep" or row.verdict=="Bank")
+end
 function BS.IsProtected(row)
-    return row and (row.protectedQuest or row.protectedTool)
+    return row and (row.questKeep or row.protectedTool or row.protectedByProvider or row.bankKeep)
 end
 
 function BS.Copy(t)
@@ -85,7 +93,7 @@ function BS.Evaluate(item, quote, ctx, cfg)
         r.deposit = quote.deposit
         r.depositEstimated = r.deposit == nil
         if r.deposit == nil then
-            r.deposit = math.max(cfg.depositFloor, vendor * 0.15 * 2^(cfg.duration-1))
+            r.deposit = math.max(cfg.depositFloor, vendor * 0.15 * ({1, 4, 12})[cfg.duration])
         end
         local handling = r.listings * income * cfg.secondsPerListing / 3600
         -- Value the blocked slot for 2 minutes at full bags, zero at <=75%.
@@ -116,13 +124,11 @@ function BS.Evaluate(item, quote, ctx, cfg)
     if item.tool and cfg.ignoreTools then
         r.verdict, r.reason, r.protectedTool = "Keep", "Profession tool: protected by the Ignore profession tools setting.", true
     end
-    if item.quest then
-        if cfg.ignoreQuest then
-            r.verdict, r.reason, r.protectedQuest = "Keep", "Quest item: protected by the Ignore quest items setting.", true
-            if item.questUse then r.reason="Quest turn-in: "..item.questUse.text.."." end
-        else
-            r.verdict, r.reason = "Review", "Quest protection disabled. Check its use before discarding."
-        end
+    if BS.IsQuestKept(item, cfg, ctx.releasedQuestKeeps) then
+        r.verdict, r.reason, r.questKeep = "Keep", "Automatically kept as a quest item.", true
+        if item.questUse then r.reason="Quest turn-in: "..item.questUse.text.."." end
+    elseif item.quest and not cfg.ignoreQuest and not r.protectedTool then
+        r.verdict, r.reason = "Review", "Quest auto-keep is off. Check its use before discarding."
     end
     if ctx.ignored and ctx.ignored[item.id] then
         r.verdict, r.reason, r.ignored = "Keep", "Marked Keep (all copies of this item on this character).", true
@@ -147,4 +153,28 @@ function BS.Rank(rows, full)
         return a.item.slot < b.item.slot
     end)
     return list
+end
+
+function BS.BagAcceptsLoot(bag, family, loot)
+    local indexes = Enum and Enum.BagIndex
+    if indexes and bag == indexes.ReagentBag then return loot.reagent == true end
+    if indexes and bag == indexes.Keyring then return loot.family == 256 end
+    if family == 0 then return true end
+    local classes = Enum and Enum.ItemClass
+    if classes and loot.class and (loot.class == classes.Container or loot.class == classes.Quiver) then return false end
+    return bit.band(family, loot.family) ~= 0
+end
+
+function BS.LootDropHelps(item, loot)
+    if item.locked or item.id == loot.id then return false end
+    if not BS.BagAcceptsLoot(item.bag, item.bagFamily, loot) then return false end
+    return loot.capacity < loot.quantity and loot.capacity + loot.stackSize >= loot.quantity
+end
+
+function BS.FindLootDrop(rows, needs)
+    for _, row in ipairs(rows) do
+        for _, loot in ipairs(needs) do
+            if BS.LootDropHelps(row.item, loot) then return row, loot end
+        end
+    end
 end

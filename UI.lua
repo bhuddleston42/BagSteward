@@ -1,6 +1,6 @@
 local _, BS = ...
 local rowHeight, pageSize, maxRows = 29, 7, 12
-local filters = {"All", "Vendor", "AH", "DE", "Keep", "Review"}
+local filters = {"All", "Vendor", "AH", "DE", "Keep", "Bank", "Manual", "Review"}
 local function Text(parent, font, x, y, width, text)
     local t = parent:CreateFontString(nil, "OVERLAY", font or "GameFontNormal")
     t:SetPoint("TOPLEFT", x, y); if width then t:SetWidth(width) end
@@ -8,7 +8,13 @@ local function Text(parent, font, x, y, width, text)
     return t
 end
 local function Button(parent, text, width, x, y, fn)
-    local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    local api = DaylightUI and DaylightUI.API
+    local b
+    if api and api.Button then
+        local ok, styled = pcall(api.Button,parent,text,24)
+        if ok then b=styled end
+    end
+    b = b or CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
     b:SetSize(width, 24); b:SetPoint("TOPLEFT", x, y); b:SetText(text); b:SetScript("OnClick", fn)
     return b
 end
@@ -18,7 +24,12 @@ local function Window(name, title, width, height)
     f:SetBackdrop({bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 16,
         insets = {left = 4, right = 4, top = 4, bottom = 4}})
-    f:SetBackdropColor(0.06, 0.07, 0.09, 0.98)
+    f:SetBackdropColor(0.035, 0.045, 0.055, 0.98)
+    f:SetBackdropBorderColor(0.28, 0.58, 0.76, 1)
+    -- Solid fill also works on clients without the legacy dialog background asset.
+    f.solid = f:CreateTexture(nil,"BACKGROUND",nil,-8)
+    f.solid:SetPoint("TOPLEFT",4,-4); f.solid:SetPoint("BOTTOMRIGHT",-4,4)
+    f.solid:SetColorTexture(0.035,0.045,0.055,0.98)
     f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", function(self) self:StartMoving() end)
     f:SetScript("OnDragStop", function(self)
@@ -33,6 +44,8 @@ local function Window(name, title, width, height)
     close:SetPoint("TOPRIGHT", -3, -3)
     close:SetScript("OnClick", function() f:Hide() end)
     f:Hide()
+    local api = DaylightUI and DaylightUI.API
+    if api and api.Skin then pcall(api.Skin,f,{window=true}); f.solid:Show() end
     UISpecialFrames[#UISpecialFrames+1] = name
     return f
 end
@@ -57,6 +70,8 @@ end
 
 function BS.DetailText(row)
     if not row then return "" end
+    local providerText = BS.ProviderDetail and BS.ProviderDetail(row)
+    if providerText then return providerText end
     local i,q=row.item,row.quote or {}
     if row.absent then
         return (i.name or ("Item "..i.id)).."\n"..(row.reason or "Not currently carried.")..
@@ -96,6 +111,9 @@ function BS.DetailText(row)
     end
     if i.bound then t:AddLine("Soulbound: cannot auction this copy.", 1, 0.7, 0.4) end
     if i.quest then t:AddLine("Quest item: not modeled as auctionable.", 1, 0.7, 0.4) end
+    if i.quest and BS.char.releasedQuestKeeps[i.id] then
+        t:AddLine("You released the automatic quest keep for this item.", 1, 0.7, 0.4)
+    end
     if i.questUse then
         t:AddLine("Quest reserve: "..BS.QuestAmount(i.questUse.required).." needed / "..i.questUse.total.." carried.",1,0.8,0.3,true)
         for _,need in ipairs(i.questUse.quests) do
@@ -131,15 +149,45 @@ function BS.DetailText(row)
     return table.concat(lines,"\n")
 end
 
-function BS.ShowDetails(row)
+function BS.PlaceDetails(f, owner)
+    f.returnSource = nil
+    f:ClearAllPoints()
+    f:SetScale(math.max(.55,math.min(1,(UIParent:GetWidth()-40)/470,(UIParent:GetHeight()-40)/450)))
+    f:SetFrameStrata("DIALOG")
+    f:SetFrameLevel(math.max(f:GetFrameLevel(),(owner and owner:GetFrameLevel() or 1)+20))
+    local baseScale=UIParent:GetEffectiveScale()
+    local scale=f:GetEffectiveScale()/baseScale
+    local width,height=f:GetWidth()*scale,f:GetHeight()*scale
+    local screenW,screenH=UIParent:GetWidth(),UIParent:GetHeight()
+    if owner and owner:IsShown() then
+        local sourceScale=owner:GetEffectiveScale()/baseScale
+        local left,right,top=owner:GetLeft(),owner:GetRight(),owner:GetTop()
+        if left and right and top then
+            left,right,top=left*sourceScale,right*sourceScale,top*sourceScale
+            top=math.min(screenH-12,math.max(height+12,top))
+            if screenW-right-22>=width then
+                f:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",(right+10)/scale,top/scale)
+                return
+            elseif left-22>=width then
+                f:SetPoint("TOPRIGHT",UIParent,"BOTTOMLEFT",(left-10)/scale,top/scale)
+                return
+            end
+        end
+        -- A narrow screen gets one readable panel at a time. Closing Details
+        -- restores the exact review/loot visit, including its dismissal state.
+        f.returnSource={frame=owner,manual=BS.guidanceManual,dismissed=BS.guidanceDismissed}
+        owner:Hide()
+    end
+    f:SetPoint("CENTER",UIParent,"CENTER")
+end
+
+function BS.ShowDetails(row, owner)
     if not row then return end
     GameTooltip:Hide()
     local f=BS.details
     if not f then
         f=Window("BagStewardDetails","Bag Steward — item details",470,450)
         BS.details=f
-        f:SetPoint("CENTER",UIParent,"CENTER")
-        f:SetScale(math.max(.55,math.min(1,(UIParent:GetWidth()-40)/470,(UIParent:GetHeight()-40)/450)))
         f.scroll=CreateFrame("ScrollFrame",nil,f,"UIPanelScrollFrameTemplate")
         f.scroll:SetPoint("TOPLEFT",18,-44)
         f.scroll:SetPoint("BOTTOMRIGHT",-34,44)
@@ -149,7 +197,24 @@ function BS.ShowDetails(row)
         f.body:SetSpacing(3)
         f.scroll:SetScrollChild(f.content)
         Text(f,"GameFontDisableSmall",18,-422,434,"Reopen this panel to refresh the appraisal.")
+        f:SetScript("OnHide",function(self)
+            local previous=self.returnSource
+            self.returnSource=nil
+            if not previous then return end
+            if previous.frame==BS.loot then
+                BS.guidanceManual,BS.guidanceDismissed=previous.manual,previous.dismissed
+                BS.RefreshGuidance()
+            elseif previous.frame==BS.review then
+                if BS.autoOpened and ((BS.reviewContext=="vendor" and not BS.atVendor) or
+                    (BS.reviewContext=="ah" and not BS.atAH)) then return end
+                previous.frame:Show();BS.UpdateReview()
+            end
+        end)
     end
+    if not owner then
+        owner=BS.review and BS.review:IsShown() and BS.review or BS.loot and BS.loot:IsShown() and BS.loot
+    end
+    BS.PlaceDetails(f,owner)
     f.snapshot=BS.Copy(row)
     f.body:SetText(BS.DetailText(f.snapshot))
     f.content:SetHeight(math.max(1,f.body:GetStringHeight()+12))
@@ -174,40 +239,87 @@ local function Selected()
     BS.selected = nil
 end
 
+local function Value(row)
+    if row.provider=="practical" or row.provider=="itemtree" then
+        return not row.unknown and row.loss or nil
+    end
+    if row.verdict=="AH" then return row.ah end
+    if row.verdict=="DE" then return row.de end
+    return row.vendor
+end
+local sortLabels={name="Item",count="Qty",route="Route",vendor="Vendor / stack",ah="AH net / stack",
+    de="DE net / stack",reason="Reason"}
+local numericSort={count=true,vendor=true,ah=true,de=true}
+function BS.SetReviewSort(key)
+    if not sortLabels[key] then return end
+    local old=BS.char.reviewSort
+    local descending=old and old.key==key and not old.descending or nil
+    if not old or old.key~=key then descending=numericSort[key]==true end
+    BS.char.reviewSort={key=key,descending=descending==true}
+    BS.page=1
+    BS.selected,BS.absentSelected,BS.notice=nil,nil,nil
+    BS.UpdateReview()
+end
+local function SortValue(row,key)
+    if key=="name" then return (row.item.name or ""):lower() end
+    if key=="count" then return row.item.count or row.count or 0 end
+    if key=="route" then return (row.verdict or ""):lower() end
+    if key=="reason" then return (row.reason or ""):lower() end
+    if key=="vendor" and not BS.char.expandedReview then return Value(row) end
+    return row[key]
+end
 function BS.VisibleRows()
     local rows = {}
     for _, row in ipairs(BS.rows) do
-        if BS.filter == "All" or row.verdict == BS.filter then rows[#rows+1] = row end
+        if BS.filter == "All" or row.verdict == BS.filter or
+            (BS.filter=="Keep" and row.verdict=="Bank") or
+            (BS.filter=="Manual" and (BS.char.ignored[row.item.id] or BS.char.banked[row.item.id])) then rows[#rows+1] = row end
     end
     -- Keep filter also includes ignores whose items are not currently in bags.
-    if BS.filter == "Keep" then
+    if BS.filter == "Keep" or BS.filter=="Manual" or BS.filter=="Bank" then
         local present = {}
         for _, row in ipairs(rows) do present[row.item.id] = true end
-        for id, name in pairs(BS.char.ignored) do
+        for id, name in pairs(BS.filter~="Bank" and BS.char.ignored or {}) do
             if not present[id] then
                 rows[#rows+1] = {item = {id=id, name=type(name)=="string" and name or ("Item "..id),
                     count=0, bag=-1, slot=id}, quote={}, verdict="Keep", ignored=true, absent=true,
                     reason="Marked Keep; not currently in your bags.", loss=0}
             end
         end
+        for id,name in pairs(BS.char.banked) do
+            if not present[id] then
+                rows[#rows+1]={item={id=id,name=name,count=0,bag=-1,slot=id},quote={},verdict="Bank",
+                    bankKeep=true,manualBank=true,absent=true,reason="Marked Keep in bank; not currently carried.",loss=0}
+            end
+        end
     end
     local first = BS.reviewContext == "ah" and "AH" or BS.reviewContext == "vendor" and "Vendor"
+    local sort=BS.char.reviewSort
+    if not (type(sort)=="table" and sortLabels[sort.key]) then sort=nil end
     table.sort(rows, function(a, b)
-        if first and (a.verdict == first) ~= (b.verdict == first) then return a.verdict == first end
-        if a.verdict ~= b.verdict then return a.verdict < b.verdict end
-        if a.loss ~= b.loss then return a.loss > b.loss end
-        return (a.item.name or "") < (b.item.name or "")
+        if sort then
+            local av,bv=SortValue(a,sort.key),SortValue(b,sort.key)
+            if av==nil or bv==nil then
+                if av~=bv then return av~=nil end -- Unknowns stay last in either direction.
+            elseif av~=bv then
+                if sort.descending then return av>bv else return av<bv end
+            end
+        else
+            if first and (a.verdict == first) ~= (b.verdict == first) then return a.verdict == first end
+            if a.verdict ~= b.verdict then return a.verdict < b.verdict end
+            if (a.loss or 0)~=(b.loss or 0) then return (a.loss or 0)>(b.loss or 0) end
+        end
+        local an,bn=(a.item.name or ""):lower(),(b.item.name or ""):lower()
+        if an~=bn then return an<bn end
+        if a.item.id~=b.item.id then return a.item.id<b.item.id end
+        if a.item.bag~=b.item.bag then return a.item.bag<b.item.bag end
+        return a.item.slot<b.item.slot
     end)
     return rows
 end
 
 local function FilterLabel(filter)
-    return filter=="Keep" and "Kept items" or filter
-end
-local function Value(row)
-    if row.verdict=="AH" then return row.ah end
-    if row.verdict=="DE" then return row.de end
-    return row.vendor
+    return filter=="Keep" and "Kept items" or filter=="Bank" and "Bank / bank alt" or filter=="Manual" and "Your keeps" or filter
 end
 function BS.SetReviewFilter(filter)
     local valid=false
@@ -229,18 +341,19 @@ function BS.GetItemActions(row)
     if not row then return {} end
     -- Menu callbacks retain the named stack, not the recycled row button.
     local snap=BS.Copy(row)
-    local manual=BS.char.ignored[snap.item.id]~=nil
-    local protected=BS.IsProtected(snap)
-    local actionable=not snap.absent and not manual and not protected
+    local kept=BS.char.ignored[snap.item.id] or BS.IsKept(snap)
+    local actionable=not snap.absent
     local api=Auctionator and Auctionator.API and Auctionator.API.v1
     return {
         details={label="Details",enabled=true,run=function()BS.ShowDetails(snap)end},
-        keep={label=manual and "Stop keeping" or "Keep item",enabled=not protected or manual,
-            run=function()BS.SetIgnored(snap,not manual)end},
+        keep={label=kept and "Stop keeping" or "Keep item",enabled=true,
+            run=function()BS.SetIgnored(snap,not kept)end},
+        bank={label=snap.verdict=="Bank" and "Keep in bags" or "Mark as Bank",enabled=true,
+            run=function()if snap.verdict=="Bank" then BS.SetIgnored(snap,true) else BS.SetBanked(snap) end end},
         sell={label="Sell stack",enabled=actionable and BS.atVendor==true and (snap.vendor or 0)>0,
-            run=function()BS.RequestAction(snap,true)end},
-        drop={label="Drop stack",enabled=actionable,
-            run=function()BS.RequestAction(snap,false)end},
+            run=function()BS.RequestAction(snap,true,nil,true)end},
+        drop={label=kept and "Drop stack (override Keep...)" or "Drop stack",enabled=actionable,
+            run=function()BS.RequestAction(snap,false,nil,true)end},
         search={label="Search AH",enabled=not snap.absent and BS.atAH==true and api and api.MultiSearchExact~=nil,
             run=function()BS.SearchItem(snap)end},
     }
@@ -253,7 +366,7 @@ function BS.ShowItemMenu(row,owner)
     MenuUtil.CreateContextMenu(owner,function(_,root)
         root:CreateTitle(row.item.name.." x"..row.item.count)
         root:CreateTitle(BS.Color(row.verdict,row.verdict).."  "..BS.Money(Value(row)))
-        for _,id in ipairs({"details","keep","sell","drop","search"}) do
+        for _,id in ipairs({"details","keep","bank","sell","drop","search"}) do
             local action=actions[id]
             root:CreateButton(action.label,action.run):SetEnabled(not not action.enabled)
         end
@@ -268,7 +381,7 @@ function BS.ShowTools(owner)
         root:CreateButton("Settings",function()BS.OpenOptions()end)
         root:CreateTitle("Mouse controls")
         root:CreateTitle("Ctrl-left: sell at vendor")
-        root:CreateTitle("Ctrl-right: keep / Shift-left: drop")
+        root:CreateTitle("Ctrl-right: keep/unkeep / Shift-left: drop")
         root:CreateTitle("Right-click a row for all actions")
     end)
 end
@@ -283,13 +396,21 @@ function BS.UpdateReview()
     f.pager:SetText(string.format("Page %d / %d",BS.page,pages))
     local selected=Selected()
     local wide=BS.char.expandedReview
+    local sort=BS.char.reviewSort
+    for key,header in pairs(f.headers) do
+        local label=sortLabels[key]
+        if key=="name" and not wide then label="Item / stack" end
+        if key=="vendor" and not wide then label="Value / stack" end
+        header:SetText(label..(sort and sort.key==key and (sort.descending and " v" or " ^") or ""))
+    end
     for n,line in ipairs(f.lines) do
         local row=n<=pageSize and rows[(BS.page-1)*pageSize+n] or nil
         line.row=row
         if row then
             line:Show()
             line.icon:SetTexture(row.item.icon or 134400)
-            line.name:SetText((row.item.name or "?").." |cffaaaaaax"..row.item.count.."|r")
+            line.name:SetText((row.item.name or "?")..(wide and "" or " |cffaaaaaax"..row.item.count.."|r"))
+            line.count:SetText(row.item.count or 0)
             line.verdict:SetText(BS.Color(row.verdict,row.verdict))
             line.badge.label:SetText(BS.Color(BS.marks[row.verdict],row.verdict))
             line.vendor:SetText(BS.Money(wide and row.vendor or Value(row)))
@@ -300,7 +421,7 @@ function BS.UpdateReview()
         else line:Hide() end
     end
     f.footer:SetText(BS.notice or
-        "Ctrl-left: sell · Ctrl-right: keep · Shift-left: drop\nRight-click: actions · Wheel: page")
+        "Ctrl-left: sell · Ctrl-right: keep/unkeep · Shift-left: drop\nRight-click: all actions · Click headers: sort · Wheel: page")
 end
 local function Place(region,x,y,width)
     region:ClearAllPoints();region:SetPoint("TOPLEFT",x,y)
@@ -320,24 +441,26 @@ function BS.ApplyReviewLayout()
     Place(f.filterDropdown,18,-43,150)
     Place(f.status,180,-51,width-250);f.status:SetWordWrap(false)
     Place(f.tools,width-62,-43,44)
-    Place(f.headers.name,51,-79,wide and 260 or 236)
-    Place(f.headers.route,322,-79,75)
-    Place(f.headers.vendor,wide and 402 or 296,-79,wide and 115 or 116)
+    Place(f.headers.name,51,-75,wide and 218 or 236)
+    Place(f.headers.count,278,-75,36)
+    Place(f.headers.route,322,-75,75)
+    Place(f.headers.vendor,wide and 402 or 296,-75,wide and 115 or 116)
     f.headers.vendor:SetText(wide and "Vendor / stack" or "Value / stack")
-    for _,key in ipairs({"route","ah","de","reason"}) do
+    for _,key in ipairs({"count","route","ah","de","reason"}) do
         if wide then f.headers[key]:Show() else f.headers[key]:Hide() end
     end
     for _,key in ipairs({"ah","de","reason"}) do
         local x=key=="ah" and 527 or key=="de" and 664 or 800
-        Place(f.headers[key],x,-79,key=="reason" and 175 or 125)
+        Place(f.headers[key],x,-75,key=="reason" and 175 or 125)
     end
     for n,line in ipairs(f.lines) do
         Place(line,18,-95-(n-1)*(wide and 29 or 26),width-36)
         line:SetHeight(wide and 28 or 25)
-        Place(line.name,33,-8,wide and 260 or 236)
+        Place(line.name,33,-8,wide and 218 or 236)
+        Place(line.count,260,-8,36)
         Place(line.verdict,304,-8,75)
         Place(line.vendor,wide and 384 or 278,-8,wide and 120 or 116)
-        for _,key in ipairs({"verdict","ah","de","reason"}) do
+        for _,key in ipairs({"count","verdict","ah","de","reason"}) do
             if wide then line[key]:Show() else line[key]:Hide() end
         end
         if wide then line.badge:Hide() else line.badge:Show() end
@@ -350,6 +473,8 @@ function BS.ApplyReviewLayout()
 end
 function BS.OpenReview(context,auto)
     if not BS.review then return end
+    if BS.details and BS.details:IsShown() then BS.details.returnSource=nil;BS.details:Hide() end
+    if BS.loot and BS.loot:IsShown() then BS.loot:Hide() end
     BS.reviewContext,BS.autoOpened,BS.page=context or "manual",auto,1
     BS.filter=context=="vendor" and "Vendor" or context=="ah" and "AH" or "All"
     BS.selected,BS.absentSelected,BS.notice=nil,nil,nil
@@ -379,15 +504,21 @@ local function MakeReview()
         BS.char.expandedReview=not BS.char.expandedReview
         BS.selected,BS.absentSelected=nil,nil;BS.ApplyReviewLayout()
     end)
-    f.headers={
-        name=Text(f,"GameFontNormalSmall",51,-79,236,"Item / stack"),
-        route=Text(f,"GameFontNormalSmall",322,-79,75,"Route"),
-        vendor=Text(f,"GameFontNormalSmall",296,-79,116,"Value / stack"),
-        ah=Text(f,"GameFontNormalSmall",527,-79,125,"AH net / stack"),
-        de=Text(f,"GameFontNormalSmall",664,-79,125,"DE net / stack"),
-        reason=Text(f,"GameFontNormalSmall",800,-79,175,"Reason (Details in menu)"),
-    }
-    f.headers.vendor:SetJustifyH("RIGHT")
+    f.headers={}
+    for key,label in pairs(sortLabels) do
+        local column=key
+        local header=CreateFrame("Button",nil,f)
+        header:RegisterForClicks("LeftButtonUp")
+        header:SetSize(100,18)
+        header.label=Text(header,"GameFontNormalSmall",0,-4,100,label)
+        header.label:ClearAllPoints();header.label:SetAllPoints();header.label:SetWordWrap(false)
+        header.SetText=function(self,text) self.label:SetText(text) end
+        header.highlight=header:CreateTexture(nil,"HIGHLIGHT");header.highlight:SetAllPoints()
+        header.highlight:SetColorTexture(.25,.5,.7,.2)
+        header:SetScript("OnClick",function() BS.SetReviewSort(column) end)
+        f.headers[key]=header
+    end
+    f.headers.vendor.label:SetJustifyH("RIGHT")
     f.lines={}
     for n=1,maxRows do
         local b=CreateFrame("Button",nil,f)
@@ -395,12 +526,13 @@ local function MakeReview()
         b.highlight=b:CreateTexture(nil,"BACKGROUND");b.highlight:SetAllPoints()
         b.icon=b:CreateTexture(nil,"ARTWORK");b.icon:SetSize(23,23);b.icon:SetPoint("LEFT",3,0)
         b.name=Text(b,"GameFontHighlightSmall",33,-8,236)
+        b.count=Text(b,"GameFontHighlightSmall",260,-8,36)
         b.verdict=Text(b,"GameFontHighlightSmall",304,-8,75)
         b.vendor=Text(b,"GameFontHighlightSmall",278,-8,116);b.vendor:SetJustifyH("RIGHT")
         b.ah=Text(b,"GameFontHighlightSmall",509,-8,130)
         b.de=Text(b,"GameFontHighlightSmall",646,-8,130)
         b.reason=Text(b,"GameFontHighlightSmall",782,-8,175)
-        for _,text in ipairs({b.name,b.verdict,b.vendor,b.ah,b.de,b.reason})do text:SetWordWrap(false)end
+        for _,text in ipairs({b.name,b.count,b.verdict,b.vendor,b.ah,b.de,b.reason})do text:SetWordWrap(false)end
         b.badge=CreateFrame("Frame",nil,b);b.badge:SetSize(14,14)
         b.badge:SetPoint("TOPLEFT",b.icon,"TOPLEFT",-2,2)
         b.badge.bg=b.badge:CreateTexture(nil,"BACKGROUND");b.badge.bg:SetAllPoints()
@@ -431,22 +563,24 @@ local function MakeReview()
 end
 
 local checkOptions = {
+    {"makeRoomHotkey", "Use Ctrl+D for Make room"},
+    {"pauseRXPDiscard", "Pause RestedXP automatic discard"},
     {"autoVendor", "Open review at a vendor"},
     {"autoAH", "Open review at the auction house"},
     {"lootHelper", "Attach helper to loot frame when bags are full"},
-    {"bagMarks", "Show Baganator route letters (A/V/D/K/?)"},
+    {"bagMarks", "Show Baganator route letters (K/V/A/B/D/?)"},
     {"confirmDrop", "Confirm destroying a whole stack"},
     {"confirmSell", "Confirm selling a stack"},
     {"minimapButton", "Show minimap button (LibDBIcon)"},
-    {"ignoreQuest", "Ignore quest items (protect from drop / sell)"},
-    {"ignoreTools", "Ignore profession tools (protect from drop / sell)"},
+    {"ignoreQuest", "Auto-keep quest items"},
+    {"ignoreTools", "Protect profession tools from suggestions"},
 }
 local numberOptions = {
     {"minGain", "Minimum extra return (copper)", 1, 0, 1000000},
     {"relativeGain", "Minimum relative extra return (%)", 100, 0, 1000},
     {"defaultSaleRate", "Sale chance/listing without data (%)", 100, 1, 100},
     {"attempts", "Listings before vendor fallback (1-5)", 1, 1, 5},
-    {"duration", "Duration: 1=12h, 2=24h, 3=48h", 1, 1, 3},
+    {"duration", "Duration: 1=2h, 2=8h, 3=24h", 1, 1, 3},
     {"ahCut", "Assumed AH cut (%)", 100, 0, 30},
     {"copperPerHour", "Time value (copper/hour; 0=level estimate)", 1, 0, 100000000},
     {"secondsPerListing", "Handling time per listing (seconds)", 1, 0, 600},
@@ -467,13 +601,24 @@ local function MakeOptions()
         c.label = Text(c, "GameFontHighlightSmall", 33, -10, 340, label)
         c:SetScript("OnClick", function(self)
             BS.db[key] = self:GetChecked() and true or false
+            if key == "makeRoomHotkey" or key == "pauseRXPDiscard" then BS.TakeReviewBinding() end
             if key == "minimapButton" then BS.UpdateMinimap() end
             BS.Scan()
         end)
         f.checks[key] = c
     end
-    Text(f, "GameFontHighlight", 21, -330, 355,
-        "Quest items and profession tools are protected by default, with separate checkboxes. Other types stay eligible.\n\nCtrl-right-click a row to keep all copies on this character. Use its right-click menu to Stop keeping. Filters are in the dropdown.\n\nAH net includes failed listings, time and bag pressure. DE needs an eligibility check.\n\nRows: left selects; right opens actions.\nLDB: left opens review; right opens settings.\nBoth: Ctrl-left sells at a vendor.\nCtrl-right keeps; Shift-left drops.\nSell/drop use your confirmation settings.")
+    Text(f,"GameFontNormal",21,-385,355,"One evaluator for bag letters and loot guidance")
+    f.evaluator = CreateFrame("DropdownButton",nil,f,"WowStyle1DropdownTemplate")
+    f.evaluator:SetPoint("TOPLEFT",21,-407); f.evaluator:SetSize(355,24)
+    f.evaluator:SetupMenu(function(_,root)
+        for _,key in ipairs({"practical","itemtree","legacy"}) do
+            local id = key
+            root:CreateRadio(BS.providers[id].label,function() return BS.ActiveEvaluator()==id end,
+                function() BS.SelectEvaluator(id) end)
+        end
+    end)
+    Text(f,"GameFontHighlight",21,-448,355,
+        "Practical uses ItemTree facts without an automatic gear Keep for future training or levels.\n\nEnable Ctrl+D above, or bind Make room in Key Bindings. Click the named stack to request a confirmed drop. Keep marks every copy on this character.\n\nReview all bags for kept items and more choices. Legacy appraisal tuning is at the right; it is used only with Bag Steward appraisal.")
     f.description = Text(f, "GameFontDisableSmall", 423, -603, 455,
         "Numbers save on Enter or focus loss. Defaults are conservative assumptions, not market guarantees.")
     for n, spec in ipairs(numberOptions) do
@@ -498,6 +643,7 @@ local function MakeOptions()
         f.edits[key] = {edit=e, scale=scale}
     end
     f:SetScript("OnShow", function()
+        f.evaluator:SetDefaultText((BS.providers[BS.ActiveEvaluator()] or {}).label or "Evaluator unavailable")
         for key, c in pairs(f.checks) do c:SetChecked(BS.db[key]) end
         for key, data in pairs(f.edits) do data.edit:SetText(tostring(BS.db[key]*data.scale)) end
     end)
@@ -525,33 +671,11 @@ function BS.OpenOptions()
     if BS.options then BS.options:Show(); BS.options:Raise() end
 end
 
-local function MakeLoot()
-    local f = Window("BagStewardLootHelper", "Bags full — free a slot", 336, 141)
-    -- This is a contextual strip, never a persistent launcher.
-    f:SetFrameStrata("DIALOG")
-    BS.loot = f
-    f.label = Text(f, "GameFontHighlightSmall", 14, -45, 308)
-    f.label:SetHeight(43); f.label:SetJustifyV("TOP")
-    Button(f, "Drop", 88, 14, -101, function() BS.RequestAction(BS.ranked[1], false) end)
-    Button(f, "Keep", 88, 109, -101, function() BS.SetIgnored(BS.ranked[1], true) end)
-    Button(f, "Review", 110, 204, -101, function() BS.OpenReview("loot", false) end)
-    f:SetScript("OnEnter", function() BS.Tooltip(BS.ranked[1], f) end)
-    f:SetScript("OnLeave", function() GameTooltip:Hide() end)
-end
 function BS.UpdateLoot()
-    local f = BS.loot
-    if not f then return end
-    if not BS.db.lootHelper or not BS.lootOpen or ((BS.free or 1) > 0 and not BS.inventoryFull) then f:Hide(); return end
-    f:ClearAllPoints()
-    if LootFrame then f:SetPoint("TOPLEFT", LootFrame, "BOTTOMLEFT", 0, -5)
-    else f:SetPoint("CENTER", UIParent, "CENTER", -250, 80) end
-    local row = BS.ranked[1]
-    f.label:SetText(row and ((row.item.link or row.item.name) .. " x" .. row.count .. "\n" ..
-        (row.unknown and "Value uncertain — review first" or ("Modeled stack loss: " .. BS.Money(row.loss))) ..
-        (row.item.special and "\nSpecialty bag: may not free a general slot." or "")) or
-        "Every carried item is ignored, or no stacks were found.")
-    f:Show()
+    if BS.RefreshGuidance then BS.RefreshGuidance() end
 end
 function BS.CreateUI()
-    MakeReview(); MakeOptions(); MakeLoot()
+    MakeReview(); MakeOptions(); BS.CreateGuidance()
 end
+
+BS.GuidanceWindow, BS.GuidanceText, BS.GuidanceButton = Window, Text, Button

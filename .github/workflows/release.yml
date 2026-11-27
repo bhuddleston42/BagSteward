@@ -14,23 +14,14 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v4
       - name: Install Lua 5.1
         run: sudo apt-get update && sudo apt-get install -y lua5.1
-      - name: Check Lua syntax and TOC
+      - name: Validate public addon and stable release version
+        run: node tools/validate.js
+      - name: Run regression checks
         run: |
-          find . -name '*.lua' -not -path './.git/*' -print0 | xargs -0 -n1 luac5.1 -p
-          awk '/^[^#[:space:]]/ { gsub(/\\/, "/"); sub(/\r$/, ""); print }' BagSteward.toc |
-            while IFS= read -r file; do test -f "$file" || exit 1; done
-          if grep -iqE '^[[:space:]]*Bindings\.xml[[:space:]]*$' BagSteward.toc; then
-            echo 'WoW loads Bindings.xml automatically. Remove it from BagSteward.toc.'
-            exit 1
-          fi
-          test -f Bindings.xml
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            version=$(awk '/^## Version: / { print $3 }' BagSteward.toc)
-            [[ "$GITHUB_REF_NAME" == "v$version" ]]
-          fi
+          if [ -f tests/ci.sh ]; then bash tests/ci.sh; fi
 
   package:
     needs: validate
@@ -39,14 +30,14 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - name: Package preview
         if: github.ref_type != 'tag'
         uses: BigWigsMods/packager@v2.5.1
         with:
-          args: -d
+          args: -d -p 0
       - name: Publish tagged GitHub release
         if: github.ref_type == 'tag'
         uses: BigWigsMods/packager@v2.5.1
@@ -54,8 +45,7 @@ jobs:
           args: -p 0
         env:
           GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
-      - name: Retain installable ZIP
-        uses: actions/upload-artifact@v7.0.1
+      - uses: actions/upload-artifact@v4
         with:
           name: BagSteward-package
           path: .release/*.zip

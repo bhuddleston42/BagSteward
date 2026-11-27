@@ -1,10 +1,10 @@
 ## Interface: 16001
 ## Title: Bag Steward
 ## Notes: Stack-value discard advice and AH/vendor/disenchant review, with LibDataBroker and Baganator.
-## Author: Brian & Codex
-## Version: 0.1.9
+## Author: Baraius
+## Version: 0.4.0
 ## X-Curse-Project-ID: 1799860
-## OptionalDeps: Auctionator, TradeSkillMaster, Baganator, Bazooka, QuestieDB, Questie, RXPGuides
+## OptionalDeps: ItemTree, DaylightRecipes, DaylightUI, DaylightUI_Bags, Auctionator, TradeSkillMaster, Baganator, Bazooka, QuestieDB, Questie, RXPGuides
 ## SavedVariables: BagStewardDB
 ## SavedVariablesPerCharacter: BagStewardCharDB
 
@@ -15,6 +15,10 @@ Libs\LibDBIcon-1.0.lua
 Engine.lua
 Prices.lua
 QuestNeeds.lua
+Providers.lua
+Supplies.lua
+Bank.lua
 Core.lua
 UI.lua
 Integrations.lua
+Guidance.lua

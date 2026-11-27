@@ -1,3 +1,74 @@
+# Bag Steward
+
+Review bag items with one shared Keep, Vendor, Auction or Bank decision.
+
+For **World of Warcraft: Forever** (interface 16001).
+
+- Context-aware current and future quest, profession, supply and Faire decisions.
+- Named whole-stack confirmations, manual Carry/Bank overrides and disposal history.
+- Sortable review, optional loot guidance and LibDataBroker controls.
+
+## Requirements
+
+No required addon dependencies. The default Practical evaluator needs ItemTree for its facts; select Bag Steward appraisal in settings if you prefer to use it without ItemTree. Missing provider data stays visible as Review.
+
+Optional integrations: ItemTree, DaylightRecipes, DaylightUI, DaylightUI_Bags, Auctionator, TradeSkillMaster, Baganator, Bazooka, QuestieDB, Questie, RXPGuides.
+
+A LibDataBroker display such as Bazooka is needed to show broker controls.
+
+## Controls
+
+Ctrl+D and pausing RestedXP automatic discard are opt-in in settings. Existing shared-guidance users retain their saved controls. You can also bind Make room in the game's Key Bindings.
+
+/bstew; /bstew options
+
+## Installation
+
+Install through CurseForge or extract the ZIP into your Forever Interface/AddOns folder. Keep the packaged folder name `BagSteward` unchanged; this also preserves existing saved settings. Enable the listed dependencies.
+
+## Publishing
+
+Push a stable annotated version tag matching the TOC, such as `v0.4.0`, to publish. GitHub Actions validates the source and packages a GitHub release; the connected CurseForge native packager handles the CurseForge Release file through its push webhook. No CurseForge publishing token belongs in this repository or its Actions secrets.
+
+## Feedback
+
+[Report an issue](https://github.com/bhuddleston42/BagSteward/issues) with the addon version, expected behavior and Lua error if available.
+
+## Testing
+
+Release packaging and Lua syntax are checked automatically. Included regression tests use simulated game APIs. Real gameplay and combinations of third-party addons can expose additional issues; please report them.
+
+## Detailed guide
+
+
+**Useful later belongs in B.** Automatic Keeps become Bank when their relevant use is an applicable future-level quest, a useful non-grey recipe for a profession you actually have but have not learned, or a Faire-only turn-in while the in-game calendar confirms the Darkmoon Faire is not up. Current quest/guide reservations, learned useful recipes, working supplies, tools and explicit Keep in bags take precedence. Recipe knowledge must be established by a complete own-character recipe-book snapshot or native learned status; missing data is unknown. An empty calendar is also unknown, not proof the Faire is closed. Rules are re-evaluated as levels, quests, recipes and calendar data change. These rules reclassify existing automatic Keeps instead of giving every otherwise unkept item a hypothetical future use.
+
+**One shared K/V/A/B decision.** K means keep in bags; V means vendor; A means auction after the shared minimum gain; B means keep in the bank or on the bank alt. Mail Steward consumes this same per-stack evaluation. In Bag Steward, open Kept items and right-click an item -> Mark as Bank. The same action appears in Mail Steward. A Bank item offers Keep in bags to reverse it, alongside Stop keeping. B is protected from automatic disposal, while explicit right-click overrides remain available.
+
+Practical automatically banks useful equal-tier spare food/water/potions beyond the carried reserve, and surplus materials for current crafting professions beyond working stock. It retains a whole working stack, or enough whole stacks for ItemTree's known crafting requirement. Outgrown consumables, unknown uses, active quest reserves, tools and explicit Keep in bags do not become automatic bank clutter. Explicit bank choices are remembered per character and item.
+
+**Auction thresholds are configurable and shared.** The default minimum is the greater of 100 copper and 25% of vendor value. Practical subtracts the configured AH cut, half of the estimated listing deposit for relisting, and 30 copper postage before testing that minimum. Bag Steward's minimum gain/relative gain settings and Mail Steward's minimum gain/percentage settings edit the same account-wide values. At the screenshot's prices, the Fire Wand's 528c auction quote and 293c vendor price yield 94c modeled gain, so it is V at the 100c default. Raw ItemTree verdicts remain a deliberately selectable alternative evaluator.
+
+**Your right-click choice wins.** Kept items stay out of automatic Make room suggestions. In Review all bags, right-click any carried item to **Stop keeping** or **Drop stack (override Keep...)**. Every kind of Keep can be overridden, including quest items, profession tools, current supplies and your manual keeps. A right-click deletion of a kept item always gets a named whole-stack confirmation explaining the advice; it does not un-keep future copies. Stop keeping is remembered per character/item and overrides every automatic rule until you choose Keep item again. Item identity, stack-count, cursor and client combat/lock checks still prevent acting on the wrong stack. Ctrl+D never overrides a Keep or deletes anything.
+
+**Click a review column heading to sort; click again to reverse.** Sorting works across all pages and filters, including absent manual keeps. Unknown values stay last. Expand adds a separate Qty column alongside Item, Route, Vendor, AH, DE and Reason. **Your keeps** filters only items you explicitly marked; **Kept items** includes automatic advice too. Right-click -> Stop keeping works from either list.
+
+Details docks to the right or left of its source panel when space permits. On narrow screens it temporarily replaces the source and returns to it on close. Review all bags and Make room replace each other instead of stacking.
+
+**Handed-in quests stop reserving their leftovers.** A permanent quest item class or bind flag no longer forces Keep once native completion or ItemTree's public completion facts establish that the relevant quest is finished. Active quests, guide reservations, unfinished other quests and repeatables currently in the log still take precedence. Manual Keeps and the selected evaluator's other uses or auction value remain intact. No manual Keep setting is erased by a quest turn-in.
+
+**Carried supplies count.** Practical keeps one whole stack of your strongest currently usable food, water and restoration potion in each identified resource category, even when ItemTree calls it too weak for your level. Equal-strength stacks prefer the largest stack, then a stable slot. A stronger usable replacement must actually be in your carried bags before it displaces the reserve. Future tiers, bank supplies, merchant stock and hypothetical conjures do not count. Potion health/mana categories are separated using the client's localized tooltip; an unidentified potion never displaces a known health/mana supply. Unknown facts stay unknown, and class/level/skill restrictions and explicit ItemTree Never Keep are respected. Bandages and temporary buffs retain their existing rules.
+
+The panel and K/V/A badges share the same stack-specific decision. A disposal confirmation rebuilds current supply context, so using up the better stack cannot leave an essential fallback exposed while a rescan is queued. This rule belongs to Practical; selecting the raw ItemTree evaluator preserves its verdicts.
+
+The selected evaluator now drives both the loot helper and Daylight K/V/A badges. The default **Practical / ItemTree facts** uses ItemTree facts, with no automatic gear Keep for future training or levels when the client confirms the item is not usable now. Explicit manual keeps, current quest reserves and profession tools remain protected. **ItemTree** (unchanged verdicts) and **Bag Steward appraisal** (the previous model) are alternatives in settings; only one runs at a time. Missing provider data stays Unknown.
+
+**Ctrl+D toggles Make room open or closed; it never deletes.** The same panel opens below the loot window when general bags are full. It compares whole stacks and explains whether leaving the incoming loot is better. Drop shown stack opens a named confirmation and revalidates the stack, cursor and loot before disposal. Keep applies to all copies on this character. Next only changes the displayed candidate. Recent history distinguishes Requested, confirmed Deleted/Sold, and Not confirmed; requests are not reported as completed without a matching bag change.
+
+RXP automatic discarding is turned off while Bag Steward owns review; its previous profile setting is retained for undo. Existing saved binding maps are not rewritten: Ctrl+D uses a runtime override. The shared SAM migration selects Bag Steward and ItemTree in every full Play preset, disables the two duplicate discard helpers, and preserves unrelated selections and optional Parts. New full presets inherit the same migration.
+
+The earlier valuation model described below applies only when **Bag Steward appraisal** is explicitly selected. No items are automatically deleted or sold by Bag Steward.
+
 # Bag Steward 0.1.9 — WoW Forever
 
 One financial appraisal for two jobs: choosing a stack to discard when bags fill up, and deciding what to auction, vendor, or disenchant.
@@ -46,13 +117,13 @@ Manual keeps apply to every copy of that item ID on the current character. They 
 
 The loot helper appears below the loot frame when looting with full general bags. It offers Drop, Keep and Review. It disappears when looting ends or space becomes available. A specialty bag's free slots do not count as room for ordinary loot. When general bags are full, items in general bags rank ahead of specialty-bag items.
 
-**Quest items and needed turn-in quantities are protected by default.** Protection uses the native quest log and bag flags, Quest item category, quest binding, QuestieDB's public quest-objective data, and quest-linked collection/turn-in steps in the currently loaded RXP guide.
+**Quest items and needed turn-in quantities appear in Kept items by default.** Right-click a row and select **Stop keeping** to release all copies of that item on this character. The choice is saved across reloads. Choose **Keep item** to keep it again. Automatic quest keeps use the native quest log and bag flags, Quest item category, quest binding, QuestieDB's public quest-objective data, and quest-linked collection/turn-in steps in the currently loaded RXP guide.
 
-Ordinary items such as Murloc Eyes or cooking meats can therefore appear as **Keep** even though their item type is food or trade goods. Right-click a row → **Details** to see the quest name, source, needed quantity and carried quantity. A finished collection objective stays reserved until hand-in. Completed quests and obsolete guide-only needs are released when their source updates; no permanent manual keep is created.
+Ordinary items such as Murloc Eyes or cooking meats can therefore appear as **Keep** even though their item type is food or trade goods. Right-click a row → **Details** to see the quest name, source, needed quantity and carried quantity. A finished collection objective stays reserved until hand-in unless you release the item. Completed quests and obsolete guide-only needs stop contributing to the reserve when their source updates.
 
 Requirements for the same item in different quests are added together. Multiple sources describing the same quest are deduplicated. A whole stack is eligible only if enough carried items remain after its removal. If a stack mixes required and excess items, it stays protected as a whole; split the excess manually. Requirements and live carried counts are checked again at the click/confirmation so two actions cannot both consume the same reserve.
 
-Native Quest-category/bound items and quest starters remain protected regardless of surplus. Required source items without a published quantity are protected conservatively. Protection uses **Ignore quest items**; manual keeps remain a separate preference.
+**Auto-keep quest items** also covers native Quest-category/bound items and quest starters regardless of surplus, and required source items without a published quantity. These keeps can be released individually from the same menu.
 
 Scope: active quests, plus linked needs found in the **currently loaded RXP guide**. RXP completed collect steps are not mistaken for completed hand-ins. QuestieDB supplies quantities for active quests and RXP's upcoming hand-ins, rather than blacklisting every item ever used by any quest. Unlinked shopping lists and profession-leveling collections are not automatically treated as turn-in reserves. Unloaded chapters, guide prose without structured item/quest links, and missing database records can require a manual Keep.
 
@@ -145,3 +216,4 @@ Original Bag Steward files are provided under the MIT license in LICENSE.txt. Em
 - LibDBIcon-1.0: Funkeh, nebula169 and contributors; embedded unmodified, Ace3 Style BSD license. https://www.wowace.com/projects/libdbicon-1-0
 
 No addon-specific code is copied from KeepOrToss or DropTheCheapestThing. Standard libraries were copied unmodified from installed distributions. Integrations use the public TSM, Auctionator, Baganator and QuestieDB APIs, plus native quest data and a read-only RXP guide adapter. No quest database or guide content is redistributed.
+

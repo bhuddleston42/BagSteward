@@ -1,0 +1,376 @@
+local source = assert(arg[1], "pass staged BagSteward folder")
+local noop = function() end
+local Frame = {}; Frame.__index=Frame
+local frames,timers={},{}
+local function make(name,parent)
+    local f=setmetatable({name=name,parent=parent,shown=false,scripts={},events={},width=430,height=368,scale=1},Frame)
+    frames[#frames+1]=f; if name then _G[name]=f end; return f
+end
+function CreateFrame(_,name,parent) return make(name,parent) end
+function Frame:SetScript(key,fn) self.scripts[key]=fn end
+function Frame:GetScript(key) return self.scripts[key] end
+function Frame:HookScript(key,fn) local old=self.scripts[key];self.scripts[key]=function(...) if old then old(...) end;fn(...) end end
+function Frame:RegisterEvent(name) self.events[name]=true end
+function Frame:Show() if self.shown then return end;self.shown=true;if self.scripts.OnShow then self.scripts.OnShow(self) end end
+function Frame:Hide() if not self.shown then return end;self.shown=false;if self.scripts.OnHide then self.scripts.OnHide(self) end end
+function Frame:IsShown() return self.shown end
+function Frame:IsVisible() return self.shown end
+function Frame:SetSize(w,h) self.width,self.height=w,h end
+function Frame:SetWidth(w) self.width=w end
+function Frame:SetHeight(h) self.height=h end
+function Frame:GetWidth() return self.width end
+function Frame:GetHeight() return self.height end
+function Frame:SetPoint(...) self.point={...} end
+function Frame:GetPoint() return unpack(self.point or {"CENTER",nil,"CENTER",0,0}) end
+function Frame:ClearAllPoints() self.point=nil end
+function Frame:SetText(s) self.text=s end
+function Frame:GetText() return self.text end
+function Frame:GetStringHeight() local _,n=(self.text or ""):gsub("\n","");return (n+1)*12 end
+function Frame:GetStringWidth() return #(self.text or "")*6 end
+function Frame:SetEnabled(on) self.enabled=on end
+function Frame:Enable() self.enabled=true end
+function Frame:Disable() self.enabled=false end
+function Frame:CreateTexture() return make(nil,self) end
+function Frame:CreateFontString() return make(nil,self) end
+function Frame:SetScale(s) self.scale=s end
+function Frame:GetScale() return self.scale end
+function Frame:GetEffectiveScale() return self.scale*(self.parent and self.parent:GetEffectiveScale() or 1) end
+function Frame:GetFrameLevel() return self.level or 1 end
+function Frame:GetLeft() return self.left end
+function Frame:GetRight() return self.left and self.left+self.width end
+function Frame:GetTop() return self.top end
+function Frame:SetupMenu(fn) self.menu=fn end
+function Frame:GenerateMenu() end
+function Frame:SetDefaultText(s) self.text=s end
+function Frame:SetChecked(on) self.checked=on end
+function Frame:GetChecked() return self.checked end
+function Frame:HasFocus() return false end
+function Frame:ClearFocus() end
+for _,name in ipairs({"SetFrameStrata","SetClampedToScreen","SetBackdrop","SetBackdropColor","SetBackdropBorderColor",
+    "SetMovable","EnableMouse","RegisterForDrag","RegisterForClicks","SetJustifyH","SetJustifyV","SetFont",
+    "SetTextColor","SetWordWrap","SetAllPoints","SetColorTexture","SetTexture","SetFrameLevel","EnableMouseWheel",
+    "SetAutoFocus","Raise","SetSpacing","SetScrollChild","SetVerticalScroll","StartMoving","StopMovingOrSizing"}) do
+    Frame[name]=noop
+end
+function Frame:SetFrameLevel(level) self.level=level end
+UIParent=make("UIParent");UIParent.width,UIParent.height=1920,1080
+UISpecialFrames,StaticPopupDialogs,SlashCmdList={},{},{}
+CANCEL="Cancel";STANDARD_TEXT_FONT="font"
+C_Timer={After=function(delay,fn) timers[#timers+1]={delay=delay,fn=fn} end,NewTicker=function() return {} end}
+local now=1
+function GetTime() return now end
+function time() return now end
+function UnitLevel() return 30 end
+function UnitGUID() return "Player-test" end
+function GetMoney() return 10000 end
+local combat=false
+function InCombatLockdown() return combat end
+local cursor
+function CursorHasItem() return cursor~=nil end
+function GetCursorInfo() if cursor then return "item",cursor.id,cursor.link end end
+local deletions,sales=0,0
+function DeleteCursorItem() deletions=deletions+1;cursor=nil end
+function StaticPopup_Show(key,detail,_,data) PopupKey,PopupDetail,PopupData=key,detail,data end
+function hooksecurefunc(target,key,after) local old=target[key];target[key]=function(...) local result=old(...);after(...);return result end end
+local messages={}
+DEFAULT_CHAT_FRAME={AddMessage=function(_,s) messages[#messages+1]=s end}
+GameTooltip={SetOwner=noop,SetBagItem=noop,SetHyperlink=noop,SetItemByID=noop,Show=noop,Hide=noop}
+Enum={BagIndex={Keyring=-2},ItemClass={Container=1,Quiver=11},LootSlotType={Item=1}}
+NUM_BAG_SLOTS=0
+bit={band=function(a,b) return a==b and a or 0 end}
+local itemData={
+    [1]={name="Junk",price=5,class=7,quality=0,usable=false},
+    [2]={name="Untrained gun",price=15,class=2,quality=1,usable=false},
+    [3]={name="Useful upgrade",price=20,class=2,quality=2,usable=true},
+    [4]={name="Incoming",price=30,class=7,quality=1,usable=true},
+}
+local items={
+    {itemID=1,hyperlink="item:1",stackCount=2,isBound=false,guid="a"},
+    {itemID=2,hyperlink="item:2",stackCount=1,isBound=false,guid="b"},
+    {itemID=3,hyperlink="item:3",stackCount=1,isBound=false,guid="c"},
+}
+local function data(link) return itemData[tonumber(tostring(link):match("%d+"))] end
+ItemLocation={CreateFromBagAndSlot=function(_,bag,slot) return {bag=bag,slot=slot} end}
+C_Item={
+    GetItemInfo=function(link)
+        local i=data(link);if not i then return end
+        return i.name,link,i.quality,1,i.required or 1,"","",20,i.class==2 and "INVTYPE_RANGED" or "",133784,i.price,i.class,3,0,nil,nil,false
+    end,
+    GetItemGUID=function(loc) return items[loc.slot] and items[loc.slot].guid end,
+    IsBound=function() return false end,
+    IsUsableItem=function(link) return data(link).usable end,
+    GetItemFamily=function() return 0 end,
+}
+C_Container={
+    GetContainerNumSlots=function() return 3 end,
+    GetContainerNumFreeSlots=function() local n=0;for slot=1,3 do if not items[slot] then n=n+1 end end;return n,0 end,
+    GetContainerItemInfo=function(_,slot) return items[slot] end,
+    GetContainerItemLink=function(_,slot) return items[slot] and items[slot].hyperlink end,
+    PickupContainerItem=function(_,slot) local i=items[slot];cursor={id=i.itemID,link=i.hyperlink};items[slot]=nil end,
+    UseContainerItem=function(_,slot) sales=sales+1;items[slot]=nil end,
+}
+C_QuestLog={GetNumQuestLogEntries=function() return 0 end}
+local ready=true
+local facts={
+    [1]={known=true,keep={tags={"vendor"},line="No current use"}},
+    [2]={known=true,keep={marked=true,gear={upgrade=true},tags={"keep"},line="You might train guns"}},
+    [3]={known=true,keep={marked=true,gear={upgrade=true},tags={"keep"},line="A usable upgrade"}},
+    [4]={known=true,keep={tags={"vendor"},line="No current use"}},
+}
+ItemTreeAPI={version=1,IsReady=function() return ready end,GetItemFacts=function(id) return facts[id] end,
+    RequestData=noop,RegisterReadyCallback=noop,RegisterChangeCallback=noop}
+local binding
+function SetOverrideBindingClick(owner,priority,key,button) binding={owner=owner,key=key,button=button} end
+function GetNumLootItems() return 1 end
+function GetLootSlotType() return 1 end
+function GetLootSlotInfo() return 133784,"Incoming",1,nil,nil,false end
+function GetLootSlotLink() return "item:4" end
+function CloseLoot() end
+local BS={}
+for _,file in ipairs({"Engine.lua","Prices.lua","QuestNeeds.lua","Providers.lua","Supplies.lua","Bank.lua","Core.lua","UI.lua","Guidance.lua"}) do
+    assert(loadfile(source.."/"..file))("BagSteward",BS)
+end
+local checks=0
+local function check(ok,message) assert(ok,message);checks=checks+1 end
+BS.Initialize()
+BS.UpdateBroker=noop
+BS.CreateUI()
+BS.Scan()
+local function row(slot) return BS.bySlot["0:"..slot] end
+check(BS.ActiveEvaluator()=="practical","practical evaluator is the shared default")
+check(row(2).verdict=="Vendor","hypothetical gun training does not keep the gun")
+check(row(3).verdict=="Keep","an actually usable upgrade is still kept")
+check(BS.BadgeLetter(facts[2],items[2])=="V","badge agrees about the untrained gun")
+check(BS.BadgeLetter(facts[3],items[3])=="K","badge agrees about the current upgrade")
+facts[2].keep.always=true;BS.Scan()
+check(row(2).verdict=="Keep","explicit ItemTree Always Keep overrides the practical gear rule")
+facts[2].keep.always=nil;BS.Scan()
+ready=false;BS.Scan()
+check(row(1).unknown and row(1).verdict=="Review","missing ItemTree data stays unknown")
+check(row(1).provider=="practical","missing data does not silently invoke legacy appraisal")
+ready=true;BS.Scan()
+BS.SetIgnored(row(2),true)
+check(row(2).verdict=="Keep" and BS.BadgeLetter(facts[2],items[2])=="K","manual Keep changes panel and badge together")
+BS.SetIgnored(row(2),false)
+BS.char.releasedKeeps[2]=nil -- End the manual-override scenario before testing raw provider behavior.
+BS.SelectEvaluator("itemtree")
+check(row(2).verdict=="Keep","the unmodified ItemTree evaluator remains explicitly selectable")
+BS.SelectEvaluator("practical")
+check(row(2).verdict=="Vendor","switching back replaces the evaluator rather than combining scores")
+BS.GetQuote=function() error("legacy appraisal must not run") end
+BS.Scan();check(row(1).verdict=="Vendor","practical uses only its selected facts/price path")
+BS.RegisterEvaluator("custom",{label="Test provider",Evaluate=function(item) return {item=item,count=item.count,
+    verdict="Vendor",letter="V",loss=123,unknown=false,reason="Test",quote={}} end})
+BS.SelectEvaluator("custom");check(row(1).loss==123,"third-party evaluators are pluggable")
+BS.SelectEvaluator("practical")
+BS.db.evaluator="missing";BS.Scan();check(row(1).unknown,"unavailable chosen provider has no implicit fallback")
+BS.db.evaluator="practical";BS.Scan()
+BS.SetupGuidance()
+check(not BS.db.makeRoomHotkey and not BS.db.pauseRXPDiscard,"new public installs leave existing controls alone")
+BS.db.makeRoomHotkey=true; BS.db.pauseRXPDiscard=true
+BS.TakeReviewBinding()
+check(binding.key=="CTRL-D" and binding.button=="BagStewardMakeRoomButton","Ctrl+D points at the review-only button")
+binding.owner.scripts.OnClick()
+check(BS.loot:IsShown() and deletions==0,"pressing Ctrl+D opens guidance without deleting")
+binding.owner.scripts.OnClick()
+check(not BS.loot:IsShown() and deletions==0,"repeated Ctrl+D closes guidance without deleting")
+BS.Scan();check(not BS.loot:IsShown(),"a rescan does not reopen guidance dismissed with Ctrl+D")
+binding.owner.scripts.OnClick()
+check(BS.loot:IsShown() and deletions==0,"Ctrl+D reopens dismissed guidance without deleting")
+BS.loot.next.scripts.OnClick();check(deletions==0,"Next only changes the shown candidate")
+BS.loot:Hide()
+LootFrame=make("LootFrame");LootFrame:Show()
+for _,frame in ipairs(frames) do
+    if frame.events.LOOT_OPENED then frame.scripts.OnEvent(frame,"LOOT_OPENED") end
+end
+BS.Scan()
+check(BS.loot:IsShown() and BS.loot.point[2]==LootFrame and BS.loot.point[3]=="BOTTOMLEFT","full-bag guidance attaches below the loot window")
+binding.owner.scripts.OnClick();BS.Scan()
+check(not BS.loot:IsShown() and deletions==0,"Ctrl+D dismisses attached loot guidance through subsequent scans")
+binding.owner.scripts.OnClick()
+check(BS.loot.need.id==4 and BS.loot.row.item.id==1,"panel compares blocked loot with the cheapest eligible whole stack")
+check(BS.loot.advice.text:find("higher quoted value",1,true),"better incoming loot receives an exchange explanation")
+local incoming=BS.LootAppraisal(BS.loot.need);incoming.loss=2
+check(BS.GuidanceAdvice(row(1),incoming):find("Leave this loot",1,true),"lower-value incoming loot is left instead of replacing a better carried stack")
+incoming.unknown=true
+check(BS.GuidanceAdvice(row(1),incoming):find("unknown",1,true),"unknown prices do not produce a confident exchange recommendation")
+local old=BS.Copy(row(1).item)
+items[1].stackCount=3;BS.bagRevision=BS.bagRevision+1
+check(not BS.ValidateTarget(old,false),"changed stack count blocks a pending disposal")
+items[1].stackCount=2;BS.Scan()
+local selected=BS.Copy(row(1).item)
+BS.RequestAction(row(1),false)
+check(PopupData.target.id==1 and deletions==0,"confirmation captures the named target without deleting it")
+BS.SetIgnored(row(1),true)
+check(not BS.ExecuteAction(PopupData.target,false),"keeping the item cancels its already-open drop confirmation")
+BS.SetIgnored(row(1),false);BS.Scan()
+combat=true;check(not BS.ValidateTarget(row(1).item,false),"combat blocks deletion")
+combat=false
+BS.RequestAction(row(1),false)
+StaticPopupDialogs[PopupKey].OnAccept(nil,PopupData)
+check(deletions==1 and BS.char.history[1].status=="Requested","a deletion is only requested until the bag change is confirmed")
+BS.bagRevision=BS.bagRevision+1;BS.CheckDisposal()
+check(BS.char.history[1].status=="Deleted","exact count loss and vanished GUID confirm deletion")
+local before=deletions
+BS.OpenGuidance();check(deletions==before,"opening guidance after a deletion cannot drop the next stack")
+items[1]={itemID=1,hyperlink="item:1",stackCount=2,isBound=false,guid="new"};BS.Scan()
+BS.BeginDisposal(row(1).item,false)
+items[1],items[2]=items[2],items[1]
+BS.bagRevision=BS.bagRevision+1;BS.CheckDisposal()
+check(BS.char.history[1].status=="Requested","moving a stack does not count as deletion")
+BS.CancelDisposal("timeout")
+check(BS.char.history[1].status=="Not confirmed","a missing disposal confirmation is reported honestly")
+check(sales==0,"review tests never invoke a sale")
+itemData[1].required=1
+BS.char.releasedKeeps[1]=nil
+facts[1].keep.consumable={judged=true,kind="food",restore=61,why="weak"}
+items[1]={itemID=1,hyperlink="item:1",stackCount=2,isBound=false,guid="food"}
+BS.Scan()
+check(row(1).verdict=="Keep" and BS.BadgeLetter(facts[1],items[1],0,1)=="K","real scan protects fallback food and its badge")
+itemData[4].required=1
+facts[4].keep.consumable={judged=true,kind="food",restore=500,why="weak"}
+items[2]={itemID=4,hyperlink="item:4",stackCount=1,isBound=false,guid="betterFood"}
+BS.Scan()
+local formerlySpare=BS.Copy(row(1).item)
+check(row(1).verdict=="Vendor","better food carried makes the old fallback spare")
+items[2]=nil
+check(not BS.ValidateTarget(formerlySpare,false),"confirmation rebuilds supplies and protects newly essential food before queued rescan")
+BS.OpenGuidance()
+BS.loot.left,BS.loot.top=400,900
+BS.ShowDetails(row(1),BS.loot)
+check(BS.details.point[1]=="TOPLEFT" and BS.details.point[4]>BS.loot:GetRight(),"Details docks beyond the source's right edge")
+check(BS.details:GetFrameLevel()>BS.loot:GetFrameLevel(),"Details content draws above source controls")
+BS.details:Hide();BS.loot.left=1450
+BS.ShowDetails(row(1),BS.loot)
+check(BS.details.point[1]=="TOPRIGHT" and BS.details.point[4]<BS.loot:GetLeft(),"Details uses the left side near the screen edge")
+BS.details:Hide();UIParent.width,UIParent.height=600,800;BS.loot.left,BS.loot.top=80,700
+BS.ShowDetails(row(1),BS.loot)
+check(not BS.loot:IsShown() and BS.details.returnSource.frame==BS.loot,"narrow layouts show a single readable Details panel")
+BS.Scan();BS.details:Hide()
+check(BS.loot:IsShown() and BS.guidanceManual,"closing narrow-screen Details restores the same manual review")
+UIParent.width,UIParent.height=1920,1080
+BS.OpenReview("manual",false)
+check(BS.review:IsShown() and not BS.loot:IsShown(),"full review replaces Make room instead of overlapping it")
+local function sample(id,name,count,value,reason)
+    return {item={id=id,name=name,link="item:"..id,count=count,bag=0,slot=id,guid="sort"..id},
+        count=count,vendor=value,loss=value or 0,provider="practical",unknown=value==nil,
+        verdict="Keep",reason=reason,protectedByProvider=true,quote={}}
+end
+local z,a,b=sample(91,"Zulu",3,800,"Z reason"),sample(92,"alpha",10,50,"A reason"),sample(93,"Beta",1,300,"B reason")
+BS.rows={z,a,b};BS.bySlot={};BS.char.ignored={[91]="Zulu",[92]="alpha",[94]="Absent"}
+BS.SetReviewFilter("Manual")
+check(#BS.VisibleRows()==3,"Your keeps includes absent manual keeps and excludes automatic advice")
+BS.page=7;BS.review.headers.name.scripts.OnClick()
+local sorted=BS.VisibleRows()
+check(sorted[1].item.name=="Absent" and sorted[3]==z and BS.page==1,"Item header sorts names and resets pagination")
+BS.review.headers.name.scripts.OnClick();sorted=BS.VisibleRows()
+check(sorted[1]==z and sorted[3].item.name=="Absent","second header click reverses names")
+BS.review.headers.count.scripts.OnClick();sorted=BS.VisibleRows()
+check(sorted[1]==a and sorted[3].absent,"quantity sorts descending including zero-count absent keeps")
+BS.review.headers.vendor.scripts.OnClick();sorted=BS.VisibleRows()
+check(sorted[1]==z and sorted[3].absent,"stack value sorts high to low with missing values last")
+BS.review.headers.vendor.scripts.OnClick();sorted=BS.VisibleRows()
+check(sorted[1]==a and sorted[3].absent,"stack value reverses without treating missing values as zero")
+BS.SetReviewFilter("Keep")
+check(BS.char.reviewSort.key=="vendor" and #BS.VisibleRows()==4,"sort survives filter changes and all keeps includes automatic advice")
+BS.char.expandedReview=true;BS.ApplyReviewLayout()
+check(BS.review.headers.count:IsShown() and BS.review.lines[1].count:IsShown(),"expanded review exposes a separate sortable quantity column")
+local remove=BS.GetItemActions(a).keep
+BS.SetReviewSort("reason");remove.run()
+check(not BS.char.ignored[92] and BS.char.ignored[91],"unkeep callback retains its chosen item through sorting")
+BS.char.ignored={};BS.char.releasedKeeps={};BS.Scan()
+local kept=row(3)
+check(kept and kept.verdict=="Keep","automatic Keep fixture is available")
+local suggested=false
+for _,candidate in ipairs(BS.ranked) do if candidate.item.id==3 then suggested=true end end
+check(not suggested,"kept items remain excluded from automatic suggestions")
+local menu=BS.GetItemActions(kept)
+check(menu.keep.enabled and menu.keep.label=="Stop keeping" and menu.drop.enabled,"automatic Keep offers both explicit right-click overrides")
+PopupData=nil;BS.RequestAction(kept,false)
+check(PopupData==nil,"ordinary drop requests still do not suggest or bypass a Keep")
+local oldConfirm=BS.db.confirmDrop;BS.db.confirmDrop=false;menu.drop.run()
+check(PopupData and PopupData.providerOverride.allowKeep and PopupDetail:find("Override Keep",1,true),"right-click Keep override always requires an explanatory confirmation")
+local confirmed=PopupData
+check(not BS.ExecuteAction(confirmed.target,false,nil,true),"a boolean is not a confirmed Keep override")
+menu.keep.run()
+check(row(3).verdict~="Keep" and BS.char.releasedKeeps[3],"Stop keeping releases the provider recommendation persistently")
+BS.SetIgnored(row(3),true)
+check(row(3).verdict=="Keep" and not BS.char.releasedKeeps[3],"Keep item restores advice after an explicit release")
+local previousDeletes=deletions
+BS.GetItemActions(row(3)).drop.run()
+StaticPopupDialogs[PopupKey].OnAccept(nil,PopupData)
+check(deletions==previousDeletes+1 and BS.char.ignored[3],"confirmed right-click drop deletes the exact kept stack without releasing future copies")
+itemData[2901]={name="Mining Pick",price=10,class=2,quality=1,usable=true,required=1}
+facts[2901]={known=true,keep={tags={"vendor"},line="Tool"}}
+items[3]={itemID=2901,hyperlink="item:2901",stackCount=1,isBound=false,guid="tool"}
+BS.Scan()
+check(row(3).protectedTool and BS.GetItemActions(row(3)).drop.enabled,"right-click delete remains available on a protected profession tool")
+BS.GetItemActions(row(3)).keep.run()
+check(row(3).verdict~="Keep" and not BS.IsProtected(row(3)),"explicit unkeep wins over profession-tool protection")
+itemData[901]={name="Quest object",price=0,class=12,quality=1,usable=true,required=1}
+facts[901]={known=true,keep={tags={"keep"},marked=true,line="Quest use"}}
+items[3]={itemID=901,hyperlink="item:901",stackCount=1,isBound=true,guid="quest"}
+BS.Scan()
+check(row(3).questKeep and BS.GetItemActions(row(3)).drop.enabled,"right-click delete remains available on a quest reserve")
+BS.GetItemActions(row(3)).drop.run()
+check(PopupData.providerOverride.allowKeep and PopupDetail:find("QUEST ITEM",1,true),"quest deletion confirmation names its warning without vetoing the choice")
+local questDeletes=deletions
+StaticPopupDialogs[PopupKey].OnAccept(nil,PopupData)
+check(deletions==questDeletes+1,"confirmed right-click deletion can dispose of the chosen quest item")
+local bridge={IsKeep=function()return true end}
+DaylightUI={GetModule=function()return {ns={ItemTree=bridge}}end}
+BS.ConnectEvaluator()
+BS.char.releasedKeeps[901]=true
+check(bridge.IsKeep({itemId=901})==false,"Daylight keep bridge honors the user's release")
+BS.char.releasedKeeps[901]=nil;BS.char.ignored[901]="Quest object"
+check(bridge.IsKeep({itemId=901})==true,"Daylight keep bridge also honors a restored manual Keep")
+BS.db.confirmDrop=oldConfirm
+DaylightUI=nil -- completed-quest fixtures use the normal public-facts translation
+local function leftover(overrides, advice, context)
+    local item={id=9001,name="Okra",link="item:9001",quest=true,questID=38,
+        vendor=5,count=2,bound=false,loaded=true}
+    for k,v in pairs(overrides or {}) do item[k]=v end
+    return BS.EvaluateUsingProvider(item,context or {ignored={},releasedKeeps={}},BS.db,advice)
+end
+local completedFacts={known=true,keep={tags={"vendor"},finished={complete={38}}},quests={needs={},starts={}}}
+C_QuestLog.IsQuestFlaggedCompleted=function(id)return id==38 end
+BS.questNeeds={active={},byID={},byName={}}
+local retired=leftover({questID=false},completedFacts)
+check(retired.verdict=="Vendor" and not retired.questKeep and retired.item.retiredQuest,"completed quest leftovers lose the permanent quest-type Keep")
+check(completedFacts.keep.finished.complete[1]==38,"completed-quest handling never rewrites ItemTree facts")
+check(leftover(nil,{known=true,keep={tags={"vendor"}}}).verdict=="Vendor","native completion of an item's named quest also releases its type protection")
+check(leftover({questID=false},{known=true,keep={tags={"vendor"}},quests={stale=true,staleAfter={38}}}).verdict=="Vendor","a verified completed stale-after quest releases its leftover item")
+local auctionFacts=BS.Copy(completedFacts);auctionFacts.keep.tags={"auction"};auctionFacts.price={copper=500,source="AH"}
+check(leftover(nil,auctionFacts).verdict=="AH","retired quest items retain their auction evaluation")
+local manual=leftover(nil,completedFacts,{ignored={[9001]="Okra"},releasedKeeps={}})
+check(manual.verdict=="Keep" and manual.ignored,"a completed quest does not clear the user's manual Keep")
+local other=BS.Copy(completedFacts);other.keep.marked=true;other.keep.tags={"keep"};other.uses={current=1,kinds={reagent=1}}
+check(leftover(nil,other).verdict=="Keep","other current uses can still Keep a retired quest item")
+check(leftover({questUse={blocked=true,text="active turn-in"}},completedFacts).questKeep,"active reservations win over completed-quest hints")
+BS.questNeeds.active[38]=true
+check(leftover(nil,completedFacts).questKeep,"an active repeatable quest stays protected after an earlier completion")
+BS.questNeeds.active[38]=nil
+local another=BS.Copy(completedFacts);another.quests.needs={39}
+check(leftover(nil,another).questKeep,"an unfinished second quest still protects the item")
+C_QuestLog.IsQuestFlaggedCompleted=function()return false end
+local unfinished={known=true,keep={tags={"vendor"}},quests={needs={},starts={}}}
+check(leftover(nil,unfinished).questKeep,"gathered or ready-to-turn-in is not treated as handed in")
+local storage=leftover(nil,unfinished,{ignored={},banked={[9001]="Okra"},releasedKeeps={}})
+check(storage.verdict=="Bank" and #BS.Rank({storage},true)==0,"explicit Bank stays out of automatic disposal even for quest items")
+local manualBank={item={id=9900,name="Stored relic",count=0,bag=-1,slot=9900},absent=true,verdict="Review"}
+BS.SetIgnored(manualBank,true)
+BS.SetReviewFilter("Keep")
+local keptEntry
+for _,candidate in ipairs(BS.VisibleRows())do if candidate.item.id==9900 then keptEntry=candidate end end
+BS.GetItemActions(assert(keptEntry,"manual Keep appears in Kept items")).bank.run()
+check(BS.char.banked[9900] and not BS.char.ignored[9900],"Mark as Bank from the Kept-items context menu replaces the explicit Keep")
+BS.SetReviewFilter("Bank")
+local absentBank
+for _,candidate in ipairs(BS.VisibleRows()) do if candidate.item.id==9900 then absentBank=candidate end end
+check(absentBank and absentBank.absent and absentBank.verdict=="Bank","Bank filter includes absent manual bank choices")
+BS.GetItemActions(absentBank).bank.run()
+check(BS.char.ignored[9900] and not BS.char.banked[9900],"Keep in bags restores K instead of B")
+BS.SetBanked(manualBank)
+BS.GetItemActions({item=manualBank.item,absent=true,verdict="Bank"}).keep.run()
+check(not BS.char.banked[9900] and BS.char.releasedKeeps[9900],"Stop keeping overrides a Bank choice too")
+print("Passed "..checks.." provider, KVA, loot-comparison, stable-target, binding, and disposal-history checks.")

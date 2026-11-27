@@ -29,7 +29,7 @@ function BS.RegisterBaganator()
             if not row or row.item.id ~= details.itemID or
                 (details.itemLink and row.item.link ~= details.itemLink) or
                 (details.guid and row.item.guid and details.guid ~= row.item.guid) then return false end
-            frame.label:SetText(BS.Color(BS.marks[row.verdict], row.verdict))
+            frame.label:SetText(BS.Color(row.letter or BS.marks[row.verdict], row.verdict))
             return true
         end,
         function(parent)
@@ -63,8 +63,9 @@ function BS.RegisterIntegrations()
                 elseif button == "LeftButton" then BS.ToggleReview() end
             end,
             OnTooltipShow = function(t)
-                t:AddLine("Bag Steward", 0.5, 0.8, 1)
-                t:AddLine(string.format("%d/%d general slots free. Ranked by whole-stack loss.",
+                t:AddLine("Bag Steward - Make room", 0.5, 0.8, 1)
+                t:AddLine("Evaluator: " .. (BS.providers[BS.ActiveEvaluator()] or {}).label, 1,1,1)
+                t:AddLine(string.format("%d/%d general slots free. Ranked by whole-stack value.",
                     BS.free or 0, BS.total or 0), 1,1,1)
                 for n = 1, math.min(8, #BS.ranked) do
                     local row = BS.ranked[n]
@@ -72,12 +73,11 @@ function BS.RegisterIntegrations()
                         (row.unknown and "Uncertain" or BS.Money(row.loss)) .. "  " ..
                         BS.Color(BS.marks[row.verdict], row.verdict))
                 end
-                t:AddLine("Food, consumables and soulbound items are considered.", 0.8,0.8,0.8)
-                t:AddLine("Excluded: " .. (BS.db.ignoreQuest and "quest items; " or "") ..
-                    (BS.db.ignoreTools and "profession tools; " or "") .. "manual ignores.", 0.8,0.8,0.8)
+                t:AddLine("The loot panel and K/V/A badges use this evaluator.", 0.8,0.8,0.8)
+                t:AddLine("Excluded: kept items" .. (BS.db.ignoreTools and " and profession tools." or "."), 0.8,0.8,0.8)
                 t:AddLine("Unknowns sort last. Drag the minimap button to move it.", 0.8,0.8,0.8)
-                t:AddLine("Left: review  |  Shift-left: drop (confirmation by default)", 0.6,1,0.6)
-                t:AddLine("Right: settings  |  Ctrl-right: keep candidate", 0.6,1,0.6)
+                t:AddLine("Ctrl+D or left click: Make room | Shift-left: confirmed drop", 0.6,1,0.6)
+                t:AddLine("Right: settings  |  Ctrl-right: keep/unkeep candidate", 0.6,1,0.6)
                 t:AddLine("Ctrl-left: sell candidate at vendor (confirmation by default)",0.6,1,0.6)
                 t:AddLine("Enable text in your LDB display for candidate and stack value.", 0.8,0.8,0.8)
             end,

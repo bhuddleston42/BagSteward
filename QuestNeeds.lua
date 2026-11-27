@@ -52,7 +52,7 @@ local function QuestItems(map, lib, id, title, source)
     end
 end
 function BS.RebuildQuestNeeds()
-    local map = {byID={},byName={}}
+    local map = {byID={},byName={},future={byID={},byName={}}}
     local lib, active = Library(), {}
     local log = C_QuestLog or {}
     local n = Safe(log.GetNumQuestLogEntries) or Safe(GetNumQuestLogEntries) or 0
@@ -97,6 +97,12 @@ function BS.RebuildQuestNeeds()
                 local usable=id and id>0 and (active[id] or not Done(id)) and
                     not (type(rxp.disabledQuests)=="table" and rxp.disabledQuests[id]==true)
                 local title=usable and (DB(lib,id,"name") or element.title or ("Quest "..id))
+                local minimum=usable and tonumber(DB(lib,id,"requiredLevel"))
+                local questLevel=usable and tonumber(DB(lib,id,"questLevel"))
+                local later=usable and not active[id] and
+                    ((minimum and minimum>UnitLevel("player")) or
+                    (not step.active and index>current and questLevel and questLevel>UnitLevel("player")))
+                local target=later and map.future or map
                 -- The parsed guide already filters class/race. Read only linked
                 -- quest collects; don't protect ordinary consumable-shopping lists.
                 -- completed/skip on collect means "gathered", not "handed in".
@@ -104,18 +110,60 @@ function BS.RebuildQuestNeeds()
                     local amount=tonumber(element.qty)
                     if step.active and type(element.numRequired)=="number" and
                         (element.numRequired>0 or element.completed) then amount=element.numRequired end
-                    Add(map,tonumber(element.id),nil,amount or 1,id,title,"RXP "..(guide.name or "guide"))
+                    Add(target,tonumber(element.id),nil,amount or 1,id,title,"RXP "..(guide.name or "guide"))
                 elseif usable and (element.tag=="turnin" or element.tag=="dailyturnin") and
                     (index>=current or step.active or active[id]) then
-                    QuestItems(map,lib,id,title,"RXP turn-in / QuestieDB")
+                    QuestItems(target,lib,id,title,"RXP turn-in / QuestieDB")
                 end
             end
         end
     end
+    map.active=active
     BS.questNeeds=map
     BS.questTotals=nil
     BS.questStatus=string.format("Quest log; QuestieDB %s; RXP %s.",
         lib and "available" or "absent", guide and (guide.name or "loaded guide") or "no loaded guide")
+end
+local function AllowedMask(mask,id)
+    if mask==nil or mask==0 then return true end
+    local band=bit and bit.band or bit32 and bit32.band
+    if type(mask)~="number" or type(id)~="number" or id<1 or id>32 or not band then return false end
+    return band(mask,2^(id-1))~=0
+end
+function BS.FutureQuestReason(item,facts,ctx)
+    local map=BS.questNeeds or {}
+    local future=map.future or {byID={},byName={}}
+    local candidates,guided={},{}
+    for _,entries in ipairs({future.byID[item.id] or {},future.byName[Name(item.name)] or {}}) do
+        for _,entry in pairs(entries) do candidates[entry.id]=true;guided[entry.id]=entry end
+    end
+    local quests=facts and facts.quests or {}
+    for _,list in ipairs({quests.needs or {},quests.starts or {}})do for _,id in ipairs(list)do candidates[id]=true end end
+    local lib=Library()
+    local related=lib and lib.Item and Safe(lib.Item.Get,item.id,"relatedQuests")
+    for _,id in ipairs(type(related)=="table" and related or {})do candidates[id]=true end
+    if item.questID then candidates[item.questID]=true end
+    local race,class
+    if UnitRace then race=select(3,UnitRace("player")) end
+    if UnitClass then class=select(3,UnitClass("player")) end
+    local rxp=BS.GetRXP()
+    local chosen
+    for id in pairs(candidates) do
+        local active=map.active and map.active[id]
+        local disabled=rxp and rxp.disabledQuests and rxp.disabledQuests[id]
+        local minimum=tonumber(DB(lib,id,"requiredLevel"))
+        local applicable=guided[id] or (minimum and minimum>(ctx.level or UnitLevel("player"))
+            and AllowedMask(DB(lib,id,"requiredRaces"),race) and AllowedMask(DB(lib,id,"requiredClasses"),class))
+        if applicable and not active and not disabled and not Done(id) and (not chosen or id<chosen.id) then
+            local required=minimum and minimum>(ctx.level or UnitLevel("player"))
+            chosen={id=id,name=DB(lib,id,"name") or guided[id] and guided[id].title or ("Quest "..id),
+                level=required and minimum or tonumber(DB(lib,id,"questLevel")),
+                label=required and "requires level " or "guide quest level "}
+        end
+    end
+    if chosen then
+        return "Future quest: "..chosen.name..(chosen.level and chosen.level>0 and (" ("..chosen.label..chosen.level..").") or ".")
+    end
 end
 local function BagTotal(id)
     if BS.questTotals then return BS.questTotals[id] or 0 end
@@ -133,6 +181,29 @@ local function BagTotal(id)
 end
 function BS.QuestAmount(amount)
     return amount==math.huge and "unknown quantity" or tostring(math.ceil(amount))
+end
+-- A permanent item class/bind flag is not a lifetime quest reservation. ItemTree's
+-- public completed-quest facts let leftovers return to the chosen evaluator.
+-- A quest still in the log or the guide (including a repeatable) takes precedence.
+function BS.QuestIsRetired(item, facts)
+    if item.questUse then return false end
+    local quests = facts and facts.quests or {}
+    local active = BS.questNeeds and BS.questNeeds.active or {}
+    if item.questID and active[item.questID] then return false end
+    for _, list in ipairs({quests.needs or {}, quests.starts or {}}) do
+        for _, id in ipairs(list) do if active[id] or not Done(id) then return false end end
+    end
+    if item.questID and Done(item.questID) then return true end
+    local finished = facts and facts.keep and facts.keep.finished
+    if finished and type(finished.complete)=="table" and #finished.complete>0 then
+        for _, id in ipairs(finished.complete) do if active[id] then return false end end
+        return true
+    end
+    if quests.stale then
+        for _, id in ipairs(quests.staleAfter or {}) do if active[id] then return false end end
+        for _, id in ipairs(quests.staleAfter or {}) do if Done(id) then return true end end
+    end
+    return false
 end
 function BS.GetQuestUse(item)
     local map=BS.questNeeds

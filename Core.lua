@@ -16,6 +16,11 @@ function BS.Initialize()
     BagStewardDB = type(BagStewardDB) == "table" and BagStewardDB or {}
     BagStewardCharDB = type(BagStewardCharDB) == "table" and BagStewardCharDB or {}
     BS.db, BS.char = BagStewardDB, BagStewardCharDB
+    -- Preserve the established controls for existing shared-guidance users.
+    if BS.db.sharedGuidanceMigration then
+        if BS.db.makeRoomHotkey == nil then BS.db.makeRoomHotkey = true end
+        if BS.db.pauseRXPDiscard == nil then BS.db.pauseRXPDiscard = true end
+    end
     for k, v in pairs(BS.defaults) do
         if type(BS.db[k]) ~= type(v) then BS.db[k] = v end
         if limits[k] then
@@ -24,8 +29,15 @@ function BS.Initialize()
     end
     BS.db.duration, BS.db.attempts = math.floor(BS.db.duration), math.floor(BS.db.attempts)
     BS.char.ignored = type(BS.char.ignored) == "table" and BS.char.ignored or {}
+    BS.char.banked = type(BS.char.banked) == "table" and BS.char.banked or {}
+    BS.char.releasedQuestKeeps = type(BS.char.releasedQuestKeeps) == "table" and BS.char.releasedQuestKeeps or {}
+    BS.char.releasedKeeps = type(BS.char.releasedKeeps) == "table" and BS.char.releasedKeeps or {}
+    for id,released in pairs(BS.char.releasedQuestKeeps) do
+        if released then BS.char.releasedKeeps[id]=true end
+    end
     BS.char.minimap = type(BS.char.minimap) == "table" and BS.char.minimap or {minimapPos = 225}
     BS.char.expandedReview = BS.char.expandedReview == true
+    BS.char.history = type(BS.char.history) == "table" and BS.char.history or {}
     BS.initialized = true
 end
 
@@ -37,6 +49,11 @@ local function Bags()
     end
     for b = 0, last do t[#t+1] = b end
     return t
+end
+
+local function SpecialtyBag(bag, family)
+    local indexes = Enum and Enum.BagIndex
+    return family ~= 0 or (indexes and bag == indexes.ReagentBag) or false
 end
 
 function BS.ReadItem(bag, slot)
@@ -60,7 +77,8 @@ function BS.ReadItem(bag, slot)
         loaded = info[1] ~= nil, vendor = info[11], quality = info[3] or raw.quality,
         level = info[4], requiredLevel = info[5], classID = info[12], subClassID = info[13],
         equipLoc = info[9], bound = bound, locked = raw.isLocked, guid = guid,
-        special = family ~= 0, noValue = raw.hasNoValue, quest = quest,
+        special = SpecialtyBag(bag, family), bagFamily = family, noValue = raw.hasNoValue, quest = quest,
+        questID = type(questInfo)=="table" and questInfo.questID or nil,
         revision = BS.bagRevision,
     }
     item.questUse=BS.GetQuestUse(item)
@@ -77,6 +95,78 @@ function BS.ReadItem(bag, slot)
     return item
 end
 
+function BS.ReadBlockedLoot(onlySlot)
+    local pending, waiting = {}, false
+    if not BS.lootOpen then return pending, waiting end
+    local lootType = Enum and Enum.LootSlotType and Enum.LootSlotType.Item or LOOT_SLOT_ITEM or 1
+    local getInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
+    local getFamily = C_Item and C_Item.GetItemFamily or GetItemFamily
+    local count = GetNumLootItems() or 0
+    if onlySlot and onlySlot > count then return pending, waiting end
+    for slot = onlySlot or 1, onlySlot or count do
+        if GetLootSlotType(slot) == lootType then
+            local _, name, quantity, _, _, locked = GetLootSlotInfo(slot)
+            local link = GetLootSlotLink(slot)
+            local id = link and tonumber(link:match("item:(%d+)"))
+            if not locked then
+                local info = id and {getInfo(link)}
+                if info and info[1] and type(info[8]) == "number" and info[8] >= 1 and quantity and quantity > 0 then
+                    pending[#pending + 1] = {
+                        slot = slot, id = id, link = link, name = name or info[1], quantity = quantity,
+                        stackSize = info[8], class = info[12], reagent = info[17],
+                        family = getFamily(id) or 0, capacity = 0,
+                    }
+                else
+                    waiting = true
+                end
+            end
+        end
+    end
+    if #pending == 0 then return pending, waiting end
+
+    local bags = Bags()
+    local keyring = Enum and Enum.BagIndex and Enum.BagIndex.Keyring
+    if keyring and keyring < 0 then bags[#bags + 1] = keyring end
+    for _, bag in ipairs(bags) do
+        local size = C_Container.GetContainerNumSlots(bag) or 0
+        if size > 0 then
+            local empty, family = C_Container.GetContainerNumFreeSlots(bag)
+            for _, loot in ipairs(pending) do
+                if BS.BagAcceptsLoot(bag, family or 0, loot) then
+                    loot.capacity = loot.capacity + (empty or 0) * loot.stackSize
+                end
+            end
+            for slot = 1, size do
+                local item = C_Container.GetContainerItemInfo(bag, slot)
+                if item and not item.isLocked then
+                    for _, loot in ipairs(pending) do
+                        if item.itemID == loot.id then
+                            loot.capacity = loot.capacity + math.max(0, loot.stackSize - (item.stackCount or 1))
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local blocked = {}
+    for _, loot in ipairs(pending) do
+        if loot.capacity < loot.quantity then blocked[#blocked + 1] = loot end
+    end
+    return blocked, waiting
+end
+
+function BS.ReadCarriedItems()
+    local items = {}
+    for _, bag in ipairs(Bags()) do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+            local item = BS.ReadItem(bag, slot)
+            if item then items[#items+1]=item end
+        end
+    end
+    return items
+end
+
 function BS.Scan()
     if not BS.initialized then return end
     BS.RebuildQuestNeeds()
@@ -84,23 +174,22 @@ function BS.Scan()
     for _, bag in ipairs(Bags()) do
         local n = C_Container.GetContainerNumSlots(bag) or 0
         local f, family = C_Container.GetContainerNumFreeSlots(bag)
-        if (family or 0) == 0 then free, total = free + (f or 0), total + n end
+        if not SpecialtyBag(bag, family or 0) then free, total = free + (f or 0), total + n end
     end
     local canDE = (C_SpellBook and C_SpellBook.IsSpellKnown and C_SpellBook.IsSpellKnown(13262)) or
         (IsPlayerSpell and IsPlayerSpell(13262)) or (IsSpellKnown and IsSpellKnown(13262)) or false
     local ctx = {pressure = total > 0 and 1-free/total or 0, level = UnitLevel("player"),
-        money = GetMoney(), ignored = BS.char.ignored, canDE = canDE}
-    for _, bag in ipairs(Bags()) do
-        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
-            local item = BS.ReadItem(bag, slot)
-            if item then
-                local row = BS.Evaluate(item, BS.GetQuote(item), ctx, BS.db)
-                rows[#rows+1], bySlot[bag .. ":" .. slot] = row, row
-            end
-        end
+        money = GetMoney(), ignored = BS.char.ignored, banked = BS.char.banked, releasedQuestKeeps = BS.char.releasedQuestKeeps,
+        releasedKeeps = BS.char.releasedKeeps, canDE = canDE}
+    local items = BS.ReadCarriedItems()
+    BS.BuildSupplyContext(items,ctx)
+    for _, item in ipairs(items) do
+        local row = BS.EvaluateUsingProvider(item, ctx, BS.db, item.supplyFacts)
+        rows[#rows+1], bySlot[item.bag .. ":" .. item.slot] = row, row
     end
     BS.rows, BS.bySlot, BS.context, BS.free, BS.total = rows, bySlot, ctx, free, total
     BS.ranked = BS.Rank(rows, free == 0)
+    BS.NotifyDecisionsChanged()
     if BS.UpdateBroker then BS.UpdateBroker() end
     if BS.UpdateReview then BS.UpdateReview() end
     if BS.UpdateLoot then BS.UpdateLoot() end
@@ -118,11 +207,34 @@ end
 
 function BS.SetIgnored(row, value)
     if not row then return end
-    BS.char.ignored[row.item.id] = value and row.item.name or nil
+    local item = row.item
+    BS.char.banked[item.id]=nil
+    if value then
+        BS.char.releasedQuestKeeps[item.id] = nil
+        BS.char.releasedKeeps[item.id] = nil
+    else
+        BS.char.releasedKeeps[item.id]=true
+        for _, stack in ipairs(BS.rows) do
+            if stack.item.id == item.id and stack.questKeep then
+                BS.char.releasedQuestKeeps[item.id] = true
+                break
+            end
+        end
+    end
+    BS.char.ignored[item.id] = value and item.name or nil
     BS.notice = (value and "Keeping " or "Released ") .. (row.item.link or row.item.name) ..
-        (value and " on this character. Manage it in Kept items." or " from your saved keeps.")
+        (value and " on this character. Manage it in Kept items." or " from Kept items on this character.")
     if BS.selected and BS.selected.id == row.item.id then BS.selected = nil end
     BS.absentSelected = nil
+    BS.Scan()
+end
+
+function BS.SetBanked(row)
+    if not row then return end
+    local id=row.item.id
+    BS.char.banked[id]=row.item.name
+    BS.char.ignored[id],BS.char.releasedKeeps[id],BS.char.releasedQuestKeeps[id]=nil,nil,nil
+    BS.notice="Keeping "..(row.item.link or row.item.name).." in the bank / bank alt."
     BS.Scan()
 end
 
@@ -132,8 +244,7 @@ function BS.QuickItemClick(row,button)
         BS.Print("That item is not in your bags.");return true
     end
     if button=="RightButton" and IsControlKeyDown() then
-        if row and BS.IsProtected(row) then BS.Print(row.reason or "This item is already protected.")
-        else BS.SetIgnored(row,true) end
+        if row then BS.SetIgnored(row,not BS.IsKept(row)) end
         return true
     elseif button=="LeftButton" and IsShiftKeyDown() then
         BS.RequestAction(row,false);return true
@@ -143,7 +254,7 @@ function BS.QuickItemClick(row,button)
     return false
 end
 
-function BS.ValidateTarget(target, selling)
+function BS.ValidateTarget(target, selling, providerOverride, reviewOnly)
     if not target then return nil, "No item selected." end
     if InCombatLockdown() then return nil, "Try again out of combat." end
     if CursorHasItem() or (GetCursorInfo and GetCursorInfo() ~= nil) then return nil, "Clear your cursor first." end
@@ -158,20 +269,41 @@ function BS.ValidateTarget(target, selling)
         return nil, "That stack changed. Refresh and choose it again."
     end
     if item.locked then return nil, "That stack is locked; wait and try again." end
-    if BS.char.ignored[item.id] then
-        return nil, "This item is marked Keep. Select it in Kept items and click Stop keeping first."
+    local context = {}
+    for key,value in pairs(BS.context or {ignored=BS.char.ignored}) do
+        if key~="supplies" and key~="bankSurplus" then context[key]=value end
     end
-    if item.quest and BS.db.ignoreQuest then return nil, "Quest items are protected. See Ignore quest items in settings." end
-    if item.tool and BS.db.ignoreTools then return nil, "Profession tools are protected. See Ignore profession tools in settings." end
+    context.level = UnitLevel("player")
+    BS.BuildSupplyContext(BS.ReadCarriedItems(),context)
+    local current = BS.EvaluateUsingProvider(item, context, BS.db)
+    if BS.IsKept(current) then
+        local reviewed=type(providerOverride)=="table" and providerOverride.allowKeep==true
+        if not (reviewed or (providerOverride==true and reviewOnly)) then
+            return nil,current.reason
+        end
+    end
     if selling and (not item.vendor or item.vendor == 0 or item.noValue) then
         return nil, "This stack has no vendor return."
     end
-    return item
+    return item,nil,current
 end
 
-function BS.ExecuteAction(target, selling)
-    local item, why = BS.ValidateTarget(target, selling)
+local function LootDropStillHelps(item, requestedLoot)
+    local blocked = BS.ReadBlockedLoot(requestedLoot.slot)
+    local loot = blocked[1]
+    return loot and loot.link == requestedLoot.link and loot.quantity == requestedLoot.quantity and
+        loot.stackSize == requestedLoot.stackSize and BS.LootDropHelps(item, loot)
+end
+
+function BS.ExecuteAction(target, selling, requestedLoot, providerOverride)
+    local item, why = BS.ValidateTarget(target, selling, providerOverride)
     if not item then BS.Print(why); return false end
+    if requestedLoot and not LootDropStillHelps(item, requestedLoot) then
+        BS.Print("The loot or bag space changed. Review it again before dropping a stack.")
+        BS.UpdateLoot()
+        return false
+    end
+    if BS.BeginDisposal then BS.BeginDisposal(item, selling) end
     if selling then
         C_Container.UseContainerItem(item.bag, item.slot)
     else
@@ -179,6 +311,7 @@ function BS.ExecuteAction(target, selling)
         -- Verify what was actually picked up before DeleteCursorItem.
         local kind, id, link = GetCursorInfo()
         if kind ~= "item" or id ~= item.id or (link and link ~= item.link) then
+            if BS.CancelDisposal then BS.CancelDisposal("Cursor mismatch; nothing deleted") end
             BS.Print("Cursor did not match the selected item; nothing was deleted. Clear your cursor.")
             return false
         end
@@ -188,21 +321,28 @@ function BS.ExecuteAction(target, selling)
     return true
 end
 
-function BS.RequestAction(row, selling)
+function BS.RequestAction(row, selling, requestedLoot, overrideProviderKeep)
     if not row then BS.Print("No eligible stack selected."); return end
     local target = BS.Copy(row.item)
-    local item, why = BS.ValidateTarget(target, selling)
+    local item, why, current = BS.ValidateTarget(target, selling, overrideProviderKeep==true, true)
     if not item then BS.Print(why); return end
-    if BS.db[selling and "confirmSell" or "confirmDrop"] then
+    if requestedLoot and not LootDropStillHelps(item, requestedLoot) then
+        BS.Print("That stack no longer makes room for the selected loot.")
+        BS.UpdateLoot()
+        return
+    end
+    local override = {allowKeep=overrideProviderKeep==true}
+    if BS.IsKept(current) or BS.db[selling and "confirmSell" or "confirmDrop"] then
         local key = selling and "BAGSTEWARD_SELL" or "BAGSTEWARD_DROP"
         local detail = (item.link or item.name) .. " x" .. item.count ..
-            "\nVendor: " .. BS.Money(row.vendor) .. "   Modeled value: " .. BS.Money(row.loss)
+            "\nVendor: " .. BS.Money(current.vendor) .. "   Stack value: " .. BS.Money(current.loss)
+        if BS.IsKept(current) then detail=detail.."\n\nOverride Keep for THIS STACK?\n"..current.reason end
         if item.quest then detail = detail .. "\nQUEST ITEM: check its use." end
         if item.bound then detail = detail .. "\nSoulbound item." end
         if row.unknown then detail = detail .. "\nValue is uncertain." end
-        StaticPopup_Show(key, detail, nil, {target = target, selling = selling})
+        StaticPopup_Show(key, detail, nil, {target = target, selling = selling, loot = requestedLoot, providerOverride=override})
     else
-        BS.ExecuteAction(target, selling)
+        BS.ExecuteAction(target, selling, requestedLoot, override)
     end
 end
 
@@ -210,7 +350,7 @@ for _, action in ipairs({"DROP", "SELL"}) do
     StaticPopupDialogs["BAGSTEWARD_" .. action] = {
         text = (action == "SELL" and "Sell this whole stack?\n%s" or "Permanently destroy this whole stack?\n%s"),
         button1 = action == "SELL" and "Sell stack" or "Destroy stack", button2 = CANCEL,
-        OnAccept = function(_, data) if data then BS.ExecuteAction(data.target, data.selling) end end,
+        OnAccept = function(_, data) if data then BS.ExecuteAction(data.target, data.selling, data.loot, data.providerOverride) end end,
         timeout = 0, whileDead = false, hideOnEscape = true, preferredIndex = 3,
     }
 end
@@ -222,13 +362,15 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         if arg1 == "BagSteward" then BS.Initialize()
         elseif BS.initialized then
             if BS.RegisterBaganator then BS.RegisterBaganator() end
+            BS.ConnectEvaluator()
             BS.QueueScan(true)
         end
         return
     end
     if not BS.initialized then return end
     if event == "PLAYER_LOGIN" then
-        BS.CreateUI(); BS.RegisterIntegrations(); BS.WatchQuestGuide(); BS.Scan()
+        BS.CreateUI(); BS.RegisterIntegrations(); BS.WatchQuestGuide(); BS.ConnectEvaluator(); BS.Scan()
+        if BS.SetupGuidance then BS.SetupGuidance() end
         BS.Print("Ready. /bstew opens review; /bstew options opens settings. Advice only until you click an action.")
     elseif event == "MERCHANT_SHOW" then
         BS.atVendor = true; BS.Scan()
@@ -244,11 +386,16 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         BS.lootOpen, BS.inventoryFull = true, false; BS.QueueScan()
     elseif event == "LOOT_CLOSED" then
         BS.lootOpen, BS.inventoryFull = false, false; BS.UpdateLoot()
+    elseif event == "LOOT_SLOT_CLEARED" then
+        if BS.lootOpen then BS.QueueScan() end
     elseif event == "UI_ERROR_MESSAGE" then
         if arg2 == ERR_INV_FULL then BS.inventoryFull = true; BS.QueueScan() end
     elseif event == "BAG_UPDATE_DELAYED" then
-        BS.bagRevision = BS.bagRevision + 1; BS.QueueScan()
+        BS.bagRevision = BS.bagRevision + 1
+        if BS.CheckDisposal then BS.CheckDisposal() end
+        BS.QueueScan()
     else
+        if event=="CALENDAR_UPDATE_EVENT_LIST" and BS.ResetFutureBankData then BS.ResetFutureBankData() end
         BS.QueueScan(event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
     end
 end)
@@ -257,8 +404,11 @@ for _, event in ipairs({"ADDON_LOADED", "PLAYER_LOGIN", "BAG_UPDATE_DELAYED",
     "PLAYER_MONEY", "PLAYER_LEVEL_UP", "SPELLS_CHANGED", "QUEST_LOG_UPDATE",
     "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN",
     "MERCHANT_SHOW", "MERCHANT_CLOSED", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
-    "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "LOOT_OPENED", "LOOT_CLOSED", "UI_ERROR_MESSAGE"}) do
+    "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "LOOT_OPENED", "LOOT_CLOSED", "LOOT_SLOT_CLEARED", "UI_ERROR_MESSAGE"}) do
     events:RegisterEvent(event)
+end
+for _,event in ipairs({"TRADE_SKILL_LIST_UPDATE","NEW_RECIPE_LEARNED","SKILL_LINES_CHANGED","CALENDAR_UPDATE_EVENT_LIST"}) do
+    pcall(events.RegisterEvent,events,event)
 end
 
 SLASH_BAGSTEWARD1, SLASH_BAGSTEWARD2 = "/bagsteward", "/bstew"
@@ -269,7 +419,7 @@ SlashCmdList.BAGSTEWARD = function(input)
     elseif cmd == "refresh" then BS.ClearPrices(); BS.Scan(); BS.Print("Prices and bags refreshed.")
     elseif cmd == "restore" then
         local id = tonumber(arg)
-        if id then BS.char.ignored[id] = nil; BS.Scan(); BS.Print("Removed ignore for item " .. id .. ".")
+        if id then BS.char.ignored[id] = nil; BS.char.banked[id]=nil; BS.char.releasedKeeps[id]=true; BS.Scan(); BS.Print("Stopped keeping item " .. id .. ".")
         else BS.Print("Use /bstew restore <itemID>.") end
     elseif cmd == "resetposition" then BS.char.position = nil; BS.ResetPosition()
     elseif cmd == "status" then

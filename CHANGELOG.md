@@ -1,3 +1,34 @@
+## 0.4.0
+
+- Published the standalone Bag Steward companion for WoW Forever.
+- Context-aware current and future quest, profession, supply and Faire decisions.
+- Named whole-stack confirmations, manual Carry/Bank overrides and disposal history.
+- Sortable review, optional loot guidance and LibDataBroker controls.
+- Added stable GitHub-tag releases and automated package validation.
+
+## 0.3.1
+
+- Existing automatic Keeps become B for applicable future-level quests, useful unlearned profession recipes, and Faire-only turn-ins when the calendar confirms the Faire is unavailable.
+- Future guide collections no longer count as current carried quest reserves; they return to K as they become current.
+- Preserved current uses, working supplies and explicit choices; missing recipe/calendar data stays unknown.
+
+## 0.3.0
+
+- Added B: keep in bank / bank alt, with manual storage/carry choices and automatic useful surplus classification.
+- Shared the Practical auction threshold with Mail Steward; badges no longer say A for items below the selected minimum gain.
+- Kept K and B out of automatic disposal, preserving explicit overrides for both.
+
+## 0.2.2
+
+- Right-click Stop keeping and Drop stack can override every Keep; automatic suggestions still exclude Keeps. A Keep override always shows the named-stack confirmation.
+- Click column headings to sort; click again to reverse. Your keeps isolates manual Keeps, and expanded view adds quantity.
+- Details docks beside its source, or temporarily replaces it when the screen is too narrow.
+- Completed-quest leftovers lose their permanent quest-type protection when public completion facts confirm it; active quest reservations, manual Keeps and other uses still apply.
+
+## 0.1.11
+
+- Quest items appear in Kept items and can be released with Stop keeping. The release is saved per item and character.
+
 ## 0.1.9
 
 - Fixed startup XML warnings in WoW Forever. The game loads Bag Steward's two keybinds automatically and shows them under Bag Steward.
