@@ -1,8 +1,45 @@
 local _, BS = ...
-local labels = {food="food", drink="water", health="healing potion", mana="mana potion"}
+local labels = {food="food", drink="water", health="healing potion", mana="mana potion", pet="pet food"}
 local potionPools = {}
+local lastPetFood
 local function Plain(v)
     return not (issecretvalue and issecretvalue(v))
+end
+
+-- The client's answer includes the current pet's diet. Player food tiers and
+-- ItemTree's buff/reagent classifications do not decide whether a pet can eat.
+local function PetContext()
+    if not UnitClass or select(2,UnitClass("player"))~="HUNTER" then
+        lastPetFood=nil
+        return
+    end
+    local present=UnitExists and UnitExists("pet")
+    local guid=present and UnitGUID and UnitGUID("pet")
+    if guid and Plain(guid) then
+        if not lastPetFood or lastPetFood.guid~=guid then lastPetFood={guid=guid,eats={}} end
+        return {snapshot=lastPetFood,read=not (UnitIsDeadOrGhost and UnitIsDeadOrGhost("pet"))}
+    end
+    -- A dismissed/dead pet or briefly missing API answer must not immediately
+    -- turn its known working food into a mail/discard suggestion.
+    if lastPetFood then return {snapshot=lastPetFood} end
+end
+
+function BS.PetSupplyInfo(item,facts,ctx)
+    local pet=ctx.petFood
+    local keep=facts and facts.keep
+    if not pet or not item.loaded or (keep and keep.never) then return end
+    local eats=pet.snapshot.eats[item.id]
+    local ask=pet.read and C_PetInfo and C_PetInfo.CanPetEatItem
+    if ask then
+        local ok,value=pcall(ask,item.id)
+        if ok and Plain(value) and type(value)=="boolean" then
+            eats=value
+            pet.snapshot.eats[item.id]=value
+        end
+    end
+    if eats==true then
+        return {strength=tonumber(item.requiredLevel) or 0,pools={"pet"},item=item}
+    end
 end
 
 -- ItemTree exposes potion strength but not its resource pool. Read the client's
@@ -63,6 +100,7 @@ function BS.BuildSupplyContext(items, ctx)
     local supplies = {best={}, reserves={}}
     ctx.supplies = supplies
     if BS.ActiveEvaluator()~="practical" then return end
+    ctx.petFood=PetContext()
     for _, item in ipairs(items) do
         local facts = BS.ItemTreeFacts(item)
         item.supplyFacts = facts
@@ -74,6 +112,9 @@ function BS.BuildSupplyContext(items, ctx)
                 if Better(info,supplies.best[pool]) then supplies.best[pool]=info end
             end
         end
+        local petInfo=not (ctx.releasedKeeps and ctx.releasedKeeps[item.id])
+            and not (ctx.banked and ctx.banked[item.id]) and BS.PetSupplyInfo(item,facts,ctx)
+        if petInfo and Better(petInfo,supplies.best.pet) then supplies.best.pet=petInfo end
     end
     for pool, best in pairs(supplies.best) do
         local key = Slot(best.item)
@@ -99,6 +140,10 @@ function BS.SupplyReason(item, facts, ctx)
                 " in your bags. Keeping this stack, even below your current tier."
         end
     elseif item.incoming then
+        local petInfo=BS.PetSupplyInfo(item,facts,ctx)
+        if petInfo and not supplies.best.pet then
+            return "Usable pet food: none currently reserved in your bags."
+        end
         local info = BS.SupplyInfo(item,facts,ctx)
         if info then
             for _, pool in ipairs(info.pools) do

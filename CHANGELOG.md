@@ -1,3 +1,10 @@
+## 0.4.1
+
+- Keep a working stack of food the current hunter pet can eat, independently of the character’s own food tier.
+- Prevent buff foods such as Herb Baked Egg from being offered for disposal or selected for mail when they are the pet’s working food.
+- Refresh pet-food decisions when the pet changes; retain known food during dismissal, death or a temporary client-data failure.
+- Preserve explicit Carry, Bank, Stop keeping and confirmed manual disposal choices.
+
 ## 0.4.0
 
 - Published the standalone Bag Steward companion for WoW Forever.
