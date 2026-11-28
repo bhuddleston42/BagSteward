@@ -1,30 +1,30 @@
 # Bag Steward
 
-Review bag items with one shared Keep, Vendor, Auction or Bank decision.
+A calmer way to answer “what can leave my bags?” in **WoW Forever**. Review one shared decision for each carried stack: **K — Keep**, **V — Vendor**, **A — Auction**, or **B — keep in Bank / bank alt**.
 
-For **World of Warcraft: Forever** (interface 16001).
+## Context matters
 
-- Context-aware current and future quest, profession, supply and Faire decisions.
-- Named whole-stack confirmations, manual Carry/Bank overrides and disposal history.
-- Sortable review, optional loot guidance and LibDataBroker controls.
+The Practical evaluator uses ItemTree facts with your current quests, professions, available supplies, and storage needs. Your only usable food is useful even when it is a tier below you. Surplus supplies and useful future quest, recipe, or Faire items can belong in the bank. Completed quest leftovers lose obsolete quest protection when completion data confirms it.
 
-## Requirements
+Auction advice uses a configurable minimum gain; an item below your threshold is not marked A. Bag Steward, Mail Steward, and the Daylight Steward Badges companion can share this same evaluator.
 
-No required addon dependencies. The default Practical evaluator needs ItemTree for its facts; select Bag Steward appraisal in settings if you prefer to use it without ItemTree. Missing provider data stays visible as Review.
+## Stay in control
 
-Optional integrations: ItemTree, DaylightRecipes, DaylightUI, DaylightUI_Bags, Auctionator, TradeSkillMaster, Baganator, Bazooka, QuestieDB, Questie, RXPGuides.
+*   Sort the review by column, inspect whole-stack value and reasons, and filter your manual Keeps.
+*   Right-click to Keep, Stop keeping, Keep in bank, carry here, sell, or request a whole-stack drop. Your explicit choice wins; kept and banked items stay out of automatic discard suggestions.
+*   Named confirmations recheck the item and quantity. A kept-item override always asks for confirmation.
+*   Optional guidance attaches to the loot window when general bags are full. Ctrl+D can toggle Make room without deleting anything.
+*   LibDataBroker and minimap controls show the next candidate and its value.
 
-A LibDataBroker display such as Bazooka is needed to show broker controls.
+## Setup
 
-## Controls
+Use `/bstew` to review or `/bstew options` for settings. Enable the optional Ctrl+D shortcut and optional pause of RestedXP automatic discard there.
 
-Ctrl+D and pausing RestedXP automatic discard are opt-in in settings. Existing shared-guidance users retain their saved controls. You can also bind Make room in the game's Key Bindings.
+The default Practical evaluator needs [ItemTree](https://www.curseforge.com/wow/addons/itemtree). Alternatively select Bag Steward appraisal for the standalone financial model, with vendor values and optional Auctionator or TradeSkillMaster quotes. Missing provider data remains visible as Review. Questie and RestedXP add quest context when available.
 
-/bstew; /bstew options
+Selling and dropping require your input. Auction quotes are estimates, not guaranteed sales.
 
-## Installation
-
-Install through CurseForge or extract the ZIP into your Forever Interface/AddOns folder. Keep the packaged folder name `BagSteward` unchanged; this also preserves existing saved settings. Enable the listed dependencies.
+[Source and full guide](https://github.com/bhuddleston42/BagSteward) · [Report an issue](https://github.com/bhuddleston42/BagSteward/issues)
 
 ## Publishing
 
