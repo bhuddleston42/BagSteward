@@ -1,6 +1,6 @@
 local _, BS = ...
 _G.BagSteward = BS
-BS.VERSION = "0.4.1"
+BS.VERSION = "0.4.2"
 BS.defaults = {
     evaluator = "practical", autoVendor = true, autoAH = true, lootHelper = true, bagMarks = true,
     makeRoomHotkey = false, pauseRXPDiscard = false,

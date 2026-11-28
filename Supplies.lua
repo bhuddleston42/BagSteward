@@ -42,6 +42,24 @@ function BS.PetSupplyInfo(item,facts,ctx)
     end
 end
 
+-- Keep the provider's class/spec and carried-buff comparison, rather than
+-- inventing another set of food-stat weights. A stronger *healing* food does
+-- not replace a class-appropriate stat buff or a useful XP-food buff.
+function BS.BuffSupplyInfo(item,facts,ctx)
+    local keep=facts and facts.keep
+    local c=keep and keep.consumable
+    if not facts or facts.known==false or not keep or keep.off or keep.never or
+        not item.loaded or not c or c.judged~=true or c.notFood or
+        (c.buffFood~=true and c.xpFood~=true) then return end
+    if c.why~=nil and c.why~="weak" and c.why~="rested" then return end
+    if type(item.requiredLevel)~="number" or item.requiredLevel>(ctx.level or UnitLevel("player")) then return end
+    -- The public facts say which foods are wanted and not bettered, but don't
+    -- rank incomparable buff families. Retain one stack per such food; do not
+    -- guess that a different stat/XP effect supersedes it.
+    return {strength=0,pools={"buff:"..item.id},
+        label=c.buffFood and "class-appropriate food buff" or "XP food buff",item=item}
+end
+
 -- ItemTree exposes potion strength but not its resource pool. Read the client's
 -- localized tooltip only to separate pools; never infer usefulness or amounts.
 local function Pools(item)
@@ -115,6 +133,12 @@ function BS.BuildSupplyContext(items, ctx)
         local petInfo=not (ctx.releasedKeeps and ctx.releasedKeeps[item.id])
             and not (ctx.banked and ctx.banked[item.id]) and BS.PetSupplyInfo(item,facts,ctx)
         if petInfo and Better(petInfo,supplies.best.pet) then supplies.best.pet=petInfo end
+        local buffInfo=not (ctx.releasedKeeps and ctx.releasedKeeps[item.id])
+            and not (ctx.banked and ctx.banked[item.id]) and BS.BuffSupplyInfo(item,facts,ctx)
+        if buffInfo then
+            local pool=buffInfo.pools[1]
+            if Better(buffInfo,supplies.best[pool]) then supplies.best[pool]=buffInfo end
+        end
     end
     for pool, best in pairs(supplies.best) do
         local key = Slot(best.item)
@@ -123,7 +147,7 @@ function BS.BuildSupplyContext(items, ctx)
             reserve={id=best.item.id,link=best.item.link,guid=best.item.guid,pools={}}
             supplies.reserves[key]=reserve
         end
-        reserve.pools[#reserve.pools+1] = labels[pool] or "restoration potion (type unknown)"
+        reserve.pools[#reserve.pools+1] = labels[pool] or best.label or "restoration potion (type unknown)"
     end
     if BS.BuildBankContext then BS.BuildBankContext(items,ctx) end
 end
@@ -140,6 +164,10 @@ function BS.SupplyReason(item, facts, ctx)
                 " in your bags. Keeping this stack, even below your current tier."
         end
     elseif item.incoming then
+        local buffInfo=BS.BuffSupplyInfo(item,facts,ctx)
+        if buffInfo and not supplies.best[buffInfo.pools[1]] then
+            return "Usable "..buffInfo.label..": none currently reserved in your bags."
+        end
         local petInfo=BS.PetSupplyInfo(item,facts,ctx)
         if petInfo and not supplies.best.pet then
             return "Usable pet food: none currently reserved in your bags."

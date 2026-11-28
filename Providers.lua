@@ -267,7 +267,7 @@ function BS.ConnectEvaluator()
             if BS.char and id and BS.char.ignored[id] then return true end
             if BS.char and id and BS.char.banked[id] then return true end
             for _,row in ipairs(BS.rows or {}) do
-                if row.item.id==id and row.bankKeep then return true end
+                if row.item.id==id and (row.bankKeep or row.supplyReserve) then return true end
             end
             return BS.originalItemTreeIsKeep(facts)
         end

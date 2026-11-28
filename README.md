@@ -4,7 +4,7 @@ A calmer way to answer “what can leave my bags?” in **WoW Forever**. Review 
 
 ## Context matters
 
-The Practical evaluator uses ItemTree facts with your current quests, professions, available supplies, and storage needs. Your only usable food is useful even when it is a tier below you. Surplus supplies and useful future quest, recipe, or Faire items can belong in the bank. Completed quest leftovers lose obsolete quest protection when completion data confirms it. A separate reserve keeps a whole stack your current hunter pet can eat, even when it is a low-tier or buff food for your character.
+The Practical evaluator uses ItemTree facts with your current quests, professions, available supplies, and storage needs. Your only usable food is useful even when it is a tier below you. Surplus supplies and useful future quest, recipe, or Faire items can belong in the bank. Completed quest leftovers lose obsolete quest protection when completion data confirms it. A separate reserve keeps a whole stack your current hunter pet can eat, even when it is a low-tier or buff food for your character. Working food-buff stock stays carried too, using ItemTree’s class suitability and comparisons with usable buffs already in your bags.
 
 Auction advice uses a configurable minimum gain; an item below your threshold is not marked A. Bag Steward, Mail Steward, and the Daylight Steward Badges companion can share this same evaluator.
 

@@ -1,3 +1,10 @@
+## 0.4.2
+
+- Keep working food-buff stock for the character, separately from restorative food and hunter pet food.
+- Use ItemTree’s class/spec suitability and carried-buff comparisons; an active buff does not make its refresh stack disposable.
+- Keep qualifying XP-food refresh stock, while preserving requirements, manual choices and stronger carried-buff rejections.
+- Share the reserve with Mail Steward, bag badges and Daylight’s automatic seller.
+
 ## 0.4.1
 
 - Keep a working stack of food the current hunter pet can eat, independently of the character’s own food tier.
