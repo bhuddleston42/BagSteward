@@ -49,5 +49,5 @@ jobs:
         with:
           name: BagSteward-package
           path: .release/*.zip
-          if-no-files-found: error
+          if-no-files-found: ${{ github.ref_type == 'tag' && 'error' || 'ignore' }}
           include-hidden-files: true
