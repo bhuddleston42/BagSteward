@@ -14,6 +14,7 @@ Auction advice uses a configurable minimum gain; an item below your threshold is
 *   Right-click to Keep, Stop keeping, Keep in bank, carry here, sell, or request a whole-stack drop. Your explicit choice wins; kept and banked items stay out of automatic discard suggestions.
 *   Named confirmations recheck the item and quantity. A kept-item override always asks for confirmation.
 *   Optional guidance attaches to the loot window when general bags are full. Ctrl+D can toggle Make room without deleting anything.
+*   Make room uses item cards with icons, quantities and colored advice. When blocked loot is available, compare it beside the carried stack, including whole-stack values and the quoted difference.
 *   LibDataBroker and minimap controls show the next candidate and its value.
 
 ## Setup

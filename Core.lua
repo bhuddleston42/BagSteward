@@ -105,7 +105,7 @@ function BS.ReadBlockedLoot(onlySlot)
     if onlySlot and onlySlot > count then return pending, waiting end
     for slot = onlySlot or 1, onlySlot or count do
         if GetLootSlotType(slot) == lootType then
-            local _, name, quantity, _, _, locked = GetLootSlotInfo(slot)
+            local icon, name, quantity, _, _, locked = GetLootSlotInfo(slot)
             local link = GetLootSlotLink(slot)
             local id = link and tonumber(link:match("item:(%d+)"))
             if not locked then
@@ -113,6 +113,7 @@ function BS.ReadBlockedLoot(onlySlot)
                 if info and info[1] and type(info[8]) == "number" and info[8] >= 1 and quantity and quantity > 0 then
                     pending[#pending + 1] = {
                         slot = slot, id = id, link = link, name = name or info[1], quantity = quantity,
+                        icon = icon or info[10],
                         stackSize = info[8], class = info[12], reagent = info[17],
                         family = getFamily(id) or 0, capacity = 0,
                     }

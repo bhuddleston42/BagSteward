@@ -15,6 +15,9 @@ function Frame:Show() if self.shown then return end;self.shown=true;if self.scri
 function Frame:Hide() if not self.shown then return end;self.shown=false;if self.scripts.OnHide then self.scripts.OnHide(self) end end
 function Frame:IsShown() return self.shown end
 function Frame:IsVisible() return self.shown end
+function Frame:SetShown(on) if on then self:Show()else self:Hide()end end
+function Frame:SetTexture(texture) self.texture=texture end
+function Frame:SetDesaturated(on)self.desaturated=on end
 function Frame:SetSize(w,h) self.width,self.height=w,h end
 function Frame:SetWidth(w) self.width=w end
 function Frame:SetHeight(h) self.height=h end
@@ -48,7 +51,7 @@ function Frame:HasFocus() return false end
 function Frame:ClearFocus() end
 for _,name in ipairs({"SetFrameStrata","SetClampedToScreen","SetBackdrop","SetBackdropColor","SetBackdropBorderColor",
     "SetMovable","EnableMouse","RegisterForDrag","RegisterForClicks","SetJustifyH","SetJustifyV","SetFont",
-    "SetTextColor","SetWordWrap","SetAllPoints","SetColorTexture","SetTexture","SetFrameLevel","EnableMouseWheel",
+    "SetTextColor","SetWordWrap","SetAllPoints","SetColorTexture","SetFrameLevel","EnableMouseWheel",
     "SetAutoFocus","Raise","SetSpacing","SetScrollChild","SetVerticalScroll","StartMoving","StopMovingOrSizing"}) do
     Frame[name]=noop
 end
@@ -180,6 +183,7 @@ BS.TakeReviewBinding()
 check(binding.key=="CTRL-D" and binding.button=="BagStewardMakeRoomButton","Ctrl+D points at the review-only button")
 binding.owner.scripts.OnClick()
 check(BS.loot:IsShown() and deletions==0,"pressing Ctrl+D opens guidance without deleting")
+check(BS.loot.carriedCard.row==BS.loot.row and not BS.loot.incomingCard:IsShown(),"manual guidance shows the carried item card without stale loot")
 binding.owner.scripts.OnClick()
 check(not BS.loot:IsShown() and deletions==0,"repeated Ctrl+D closes guidance without deleting")
 BS.Scan();check(not BS.loot:IsShown(),"a rescan does not reopen guidance dismissed with Ctrl+D")
@@ -197,6 +201,8 @@ binding.owner.scripts.OnClick();BS.Scan()
 check(not BS.loot:IsShown() and deletions==0,"Ctrl+D dismisses attached loot guidance through subsequent scans")
 binding.owner.scripts.OnClick()
 check(BS.loot.need.id==4 and BS.loot.row.item.id==1,"panel compares blocked loot with the cheapest eligible whole stack")
+check(BS.loot.incomingCard:IsShown() and BS.loot.incomingCard.row.item.id==4 and BS.loot.incomingCard.icon.texture==133784,"loot comparison shows the real incoming item's icon and shared decision")
+check(BS.loot.carriedCard.count.text=="2" and BS.loot.incomingCard.count.text=="","cards distinguish whole-stack quantities")
 check(BS.loot.advice.text:find("higher quoted value",1,true),"better incoming loot receives an exchange explanation")
 local incoming=BS.LootAppraisal(BS.loot.need);incoming.loss=2
 check(BS.GuidanceAdvice(row(1),incoming):find("Leave this loot",1,true),"lower-value incoming loot is left instead of replacing a better carried stack")

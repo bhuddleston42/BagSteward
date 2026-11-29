@@ -27,7 +27,7 @@ end
 function BS.BeginDisposal(item, selling)
     if BS.pendingDisposal then BS.CancelDisposal("No confirmed bag change before the next action") end
     local row = BS.EvaluateUsingProvider(item, BS.context, BS.db)
-    local entry = {id=item.id, link=item.link, name=item.name, count=item.count,
+    local entry = {id=item.id, link=item.link, name=item.name, icon=item.icon, count=item.count,
         guid=item.guid, before=BagCount(item.id), revision=BS.bagRevision,
         action=selling and "Sold" or "Deleted", status="Requested", at=time(),
         value=not row.unknown and row.loss or nil, source=row.priceSource or row.providerLabel}
@@ -65,7 +65,7 @@ function BS.LootAppraisal(loot)
     local getInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
     local data = {getInfo(loot.link)}
     local item = {id=loot.id, link=loot.link, name=loot.name, count=loot.quantity, incoming=true,
-        loaded=data[1]~=nil, vendor=data[11], quality=data[3], classID=data[12],
+        loaded=data[1]~=nil, icon=loot.icon or data[10], vendor=data[11], quality=data[3], classID=data[12],
         subClassID=data[13], requiredLevel=data[5], bound=data[14]==1,
         noValue=data[11]==0, equipLoc=data[9], tool=BS.IsProfessionTool(loot.id,data[12],data[13])}
     item.questUse = BS.GetQuestUse(item)
@@ -73,18 +73,104 @@ function BS.LootAppraisal(loot)
     return BS.EvaluateUsingProvider(item, BS.context, BS.db)
 end
 
-local function Value(row)
-    if not row or row.unknown then return "Unknown value" end
-    return BS.Money(row.loss) .. " / stack - " .. (row.priceSource or row.providerLabel or "Appraisal")
+function BS.GuidanceAdvice(row, incoming)
+    if not row then return "Review kept items, visit a vendor, or use a mailbox.", "No unkept stack to suggest", "caution" end
+    if not incoming then return "Dropping this whole stack frees a slot. You will confirm the item first.", "One stack, one free slot", "neutral" end
+    if BS.IsKept(incoming) then return "The incoming item has a current use. This unkept stack can make room.", "Make room for useful loot", "positive" end
+    if row.unknown or incoming.unknown then return "A value is unknown. Compare the items before giving up a stack.", "Check both items first", "caution" end
+    if incoming.loss <= row.loss then return "Leave this loot: the carried stack is worth at least as much.", "Keep what you have", "caution" end
+    return "The loot has the higher quoted value. Review both stacks before dropping.", "The incoming loot is worth more", "positive"
 end
 
-function BS.GuidanceAdvice(row, incoming)
-    if not row then return "No unkept stack makes room. Review kept items, visit a vendor, or use a mailbox." end
-    if not incoming then return "Review the shown whole stack and its reason before choosing Drop." end
-    if BS.IsKept(incoming) then return "The incoming item has a current use. This unkept stack can make room." end
-    if row.unknown or incoming.unknown then return "A value is unknown. There is not enough information to recommend exchanging these stacks." end
-    if incoming.loss <= row.loss then return "Leave this loot: the carried stack is worth at least as much." end
-    return "The incoming stack has the higher quoted value. You can make room by dropping the shown stack."
+local tones={neutral={.38,.72,.94},positive={.35,.85,.59},caution={1,.72,.30}}
+local routes={K="Keep in bags",V="Vendor",A="Auction",B="Keep in bank",D="Disenchant"}
+
+local function ItemCard(parent, heading, color)
+    local c=CreateFrame("Frame",nil,parent,"BackdropTemplate")
+    c:SetHeight(178)
+    c:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
+    c:SetBackdropColor(.065,.08,.095,1);c:SetBackdropBorderColor(color[1]*.5,color[2]*.5,color[3]*.5,1)
+    c.accent=c:CreateTexture(nil,"ARTWORK");c.accent:SetPoint("TOPLEFT",1,-1);c.accent:SetPoint("BOTTOMLEFT",1,1)
+    c.accent:SetWidth(3);c.accent:SetColorTexture(color[1],color[2],color[3],1)
+    local text=BS.GuidanceText
+    c.heading=text(c,"GameFontNormalSmall",13,-12,nil,heading);c.heading:SetTextColor(unpack(color))
+    c.icon=c:CreateTexture(nil,"ARTWORK");c.icon:SetPoint("TOPLEFT",13,-36);c.icon:SetSize(48,48)
+    c.count=c:CreateFontString(nil,"OVERLAY","NumberFontNormal")
+    c.count:SetPoint("BOTTOMRIGHT",c.icon,"BOTTOMRIGHT",-2,2)
+    c.name=text(c,"GameFontNormalLarge",73,-35,180);c.name:SetHeight(36);c.name:SetJustifyV("TOP");c.name:SetTextColor(.95,.97,1)
+    c.route=text(c,"GameFontHighlightSmall",73,-75,180)
+    c.price=text(c,"GameFontNormalLarge",13,-99,230);c.price:SetTextColor(1,.83,.38)
+    c.source=text(c,"GameFontDisableSmall",13,-122,230)
+    c.reason=text(c,"GameFontHighlightSmall",13,-140,230);c.reason:SetHeight(30)
+    c.reason:SetJustifyV("TOP");c.reason:SetTextColor(.76,.81,.85)
+    c:EnableMouse(true)
+    c:SetScript("OnEnter",function(self) if self.row then BS.Tooltip(self.row,self) end end)
+    c:SetScript("OnLeave",function()GameTooltip:Hide()end)
+    return c
+end
+
+local function PaintCard(card,row,width,empty)
+    card:SetWidth(width)
+    card.name:SetWidth(width-86);card.route:SetWidth(width-86)
+    for _,field in ipairs({"price","source","reason"})do card[field]:SetWidth(width-26)end
+    card.row=row
+    local item=row and row.item
+    card.icon:SetTexture(item and item.icon or 134400)
+    card.count:SetText(row and (row.count or item.count or 1)>1 and tostring(row.count or item.count) or "")
+    card.name:SetText(item and (item.link or item.name) or empty or "No item")
+    card.route:SetText(row and (BS.Color((row.letter or "?").."  "..(routes[row.letter] or row.verdict or "Review"),row.verdict).."  ·  ×"..(row.count or item.count or 1)) or "")
+    local known=row and not row.unknown and type(row.loss)=="number"
+    card.price:SetText(known and (GetCoinTextureString and GetCoinTextureString(math.floor(row.loss+.5)) or BS.Money(row.loss)) or (row and "Value unknown" or ""))
+    card.source:SetText(row and ("Whole stack · "..(row.priceSource or row.providerLabel or "Appraisal")) or "")
+    card.reason:SetText(row and row.reason~=row.verdict and row.reason or "")
+    card.icon:SetDesaturated(not item)
+end
+
+local function PaintGuidance(f,row,incoming,waiting)
+    local comparing=incoming~=nil
+    local width=comparing and 620 or 460
+    local function hasReason(r)return r and r.reason and r.reason~="" and r.reason~=r.verdict end
+    local cardHeight=(hasReason(row) or hasReason(incoming)) and 178 or 142
+    local shift=178-cardHeight
+    f:SetSize(width,468-shift)
+    f:SetScale(math.min(1,(UIParent:GetWidth()-24)/width,(UIParent:GetHeight()-24)/(468-shift)))
+    local cardWidth=comparing and 286 or width-32
+    f.carriedCard:SetHeight(cardHeight);f.incomingCard:SetHeight(cardHeight)
+    PaintCard(f.carriedCard,row,cardWidth,"No unkept stack")
+    f.carriedCard:Show()
+    f.carriedCard:ClearAllPoints();f.carriedCard:SetPoint("TOPLEFT",16,-79)
+    f.incomingCard:SetShown(comparing)
+    if comparing then
+        PaintCard(f.incomingCard,incoming,cardWidth)
+        f.incomingCard:ClearAllPoints();f.incomingCard:SetPoint("TOPLEFT",318,-79)
+    else
+        -- A closed/changed loot visit cannot retain a previous loot tooltip.
+        PaintCard(f.incomingCard,nil,cardWidth)
+    end
+    f.subtitle:SetWidth(width-32)
+    f.subtitle:SetText(comparing and "Compare the whole stacks. Hover an item for its tooltip." or
+        (waiting and "Waiting for loot details. Review your carried items meanwhile." or "Choose what to give up. Kept items stay out of these suggestions."))
+    local body,title,tone=BS.GuidanceAdvice(row,incoming)
+    if tone=="positive" and incoming and not BS.IsKept(incoming) and not row.unknown and not incoming.unknown
+        and type(row.loss)=="number" and type(incoming.loss)=="number" then
+        title=title.." · +"..BS.Money(incoming.loss-row.loss).." quoted"
+    end
+    local color=tones[tone]
+    f.advicePanel:SetWidth(width-32)
+    f.advicePanel:ClearAllPoints();f.advicePanel:SetPoint("TOPLEFT",16,-267+shift)
+    f.advicePanel:SetBackdropColor(color[1]*.10,color[2]*.10,color[3]*.10,1)
+    f.adviceTitle:SetText(title);f.adviceTitle:SetTextColor(unpack(color));f.adviceTitle:SetWidth(width-56)
+    f.advice:SetText(body);f.advice:SetWidth(width-56)
+    local buttonWidth=(width-44)/3
+    for n,b in ipairs({f.drop,f.keep,f.next,f.leave,f.review,f.detailsButton})do
+        b:ClearAllPoints();b:SetWidth(buttonWidth)
+        b:SetPoint("TOPLEFT",16+((n-1)%3)*(buttonWidth+6),(n<=3 and -330 or -360)+shift)
+    end
+    for _,p in ipairs({{f.historyHeading,-395},{f.history,-410},{f.evaluator,-450}})do
+        p[1]:ClearAllPoints();p[1]:SetPoint("TOPLEFT",16,p[2]+shift)
+    end
+    f.status:SetWidth(width-32);f.history:SetWidth(width-32);f.evaluator:SetWidth(width-32)
+    f.evaluator:SetText((BS.providers[BS.ActiveEvaluator()] or {}).label or "Evaluator unavailable")
 end
 
 function BS.GuidanceCandidates(need)
@@ -111,19 +197,16 @@ function BS.RefreshGuidance(nextCandidate)
     f.row, f.need = row, need
     f.target = row and BS.Copy(row.item) or nil
     local incoming = need and BS.LootAppraisal(need)
+    PaintGuidance(f,row,incoming,waiting)
     f:ClearAllPoints()
     if BS.lootOpen and LootFrame and LootFrame:IsShown() then
         f:SetPoint("TOPLEFT",LootFrame,"BOTTOMLEFT",0,-5)
     else
         f:SetPoint("CENTER",UIParent,"CENTER",220,30)
     end
-    f.status:SetText(string.format("%d/%d general slots free  |  %s", BS.free or 0, BS.total or 0,
-        (BS.providers[BS.ActiveEvaluator()] or {}).label or "Evaluator unavailable"))
-    f.incoming:SetText(need and ("Incoming: " .. (need.link or need.name) .. " x" .. need.quantity ..
-        "\n" .. Value(incoming)) or (waiting and "Waiting for incoming item data..." or "No blocked loot. Review your carried items."))
-    f.candidate:SetText(row and ((row.letter or "?") .. "  " .. (row.item.link or row.item.name) ..
-        " x" .. row.count .. "\n" .. Value(row) .. "\n" .. row.reason) or "No unkept candidate.")
-    f.advice:SetText(BS.GuidanceAdvice(row,incoming))
+    local free=BS.free or 0
+    f.status:SetText(string.format("%s  ·  %d/%d general slots free",free==0 and "Bags full" or "Bag review",free,BS.total or 0))
+    f.status:SetTextColor(unpack(free==0 and tones.caution or tones.neutral))
     f.drop:SetEnabled(row~=nil and row.item.loaded and not BS.IsKept(row) and not InCombatLockdown())
     f.keep:SetEnabled(row~=nil)
     f.next:SetEnabled(#candidates>1)
@@ -132,9 +215,10 @@ function BS.RefreshGuidance(nextCandidate)
     local history = {}
     for n=1,math.min(3,#BS.char.history) do
         local entry = BS.char.history[n]
-        history[#history+1] = entry.status .. ": " .. (entry.link or entry.name) .. " x" .. entry.count
+        local color=entry.status=="Deleted" and "ffffa08a" or entry.status=="Sold" and "ffffd166" or entry.status=="Requested" and "ffffc46b" or "ff9aa7b0"
+        history[#history+1] = "|c"..color..entry.status.."|r  " .. (entry.link or entry.name) .. " ×" .. entry.count
     end
-    f.history:SetText(#history>0 and table.concat(history,"\n") or "No drops recorded by Bag Steward yet.")
+    f.history:SetText(#history>0 and table.concat(history,"\n") or "Nothing dropped or sold by Bag Steward yet.")
     f:Show()
 end
 
@@ -146,36 +230,42 @@ function BS.OpenGuidance()
 end
 
 function BS.CreateGuidance()
-    local f = BS.GuidanceWindow("BagStewardLootHelper", "Make room", 430, 368)
+    local f = BS.GuidanceWindow("BagStewardLootHelper", "Make room", 460, 468)
     BS.loot = f
     local text,button = BS.GuidanceText,BS.GuidanceButton
-    f.status = text(f,"GameFontHighlightSmall",15,-42,400)
-    f.incoming = text(f,"GameFontNormal",15,-66,400); f.incoming:SetHeight(40)
-    f.candidate = text(f,"GameFontHighlight",15,-116,400); f.candidate:SetHeight(77)
-    f.candidate:SetJustifyV("TOP")
-    f.advice = text(f,"GameFontHighlightSmall",15,-200,400); f.advice:SetHeight(42)
+    f.status = text(f,"GameFontHighlightSmall",16,-42,428)
+    f.subtitle=text(f,"GameFontDisableSmall",16,-61,428)
+    f.carriedCard=ItemCard(f,"IN YOUR BAGS · DROP CANDIDATE",{1,.65,.35})
+    f.incomingCard=ItemCard(f,"IN THE LOOT WINDOW",{.38,.76,.98})
+    f.candidateOwner=f.carriedCard;f.incomingOwner=f.incomingCard
+    f.candidate=f.carriedCard.name;f.incoming=f.incomingCard.name
+    f.advicePanel=CreateFrame("Frame",nil,f,"BackdropTemplate")
+    f.advicePanel:SetPoint("TOPLEFT",16,-267);f.advicePanel:SetHeight(53)
+    f.advicePanel:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8"})
+    f.adviceTitle=text(f.advicePanel,"GameFontNormal",12,-8,404)
+    f.advice = text(f.advicePanel,"GameFontHighlightSmall",12,-25,404); f.advice:SetHeight(24)
     f.advice:SetJustifyV("TOP")
-    f.drop = button(f,"Drop shown stack",145,15,-246,function()
+    f.drop = button(f,"Drop stack…",145,16,-330,function()
         -- Use the target that was actually displayed, not the new top of a rescan.
         if f.row and Same(f.target,f.row.item) then BS.RequestAction(f.row,false,f.need) end
     end)
     f.keep = button(f,"Keep item",112,166,-246,function() if f.row then BS.SetIgnored(f.row,true) end end)
+    if f.drop.GetFontString and f.drop:GetFontString() then f.drop:GetFontString():SetTextColor(1,.62,.42) end
+    if f.keep.GetFontString and f.keep:GetFontString() then f.keep:GetFontString():SetTextColor(.45,.9,.62) end
     f.next = button(f,"Next",126,284,-246,function() BS.RefreshGuidance(true) end)
     f.leave = button(f,"Leave loot",130,15,-276,function()
         BS.guidanceManual, BS.guidanceDismissed = false, true
         if CloseLoot and BS.lootOpen then CloseLoot() end
         f:Hide()
     end)
-    button(f,"Review all bags",130,151,-276,function() BS.OpenReview("manual",false) end)
-    button(f,"Details",124,287,-276,function() if f.row then BS.ShowDetails(f.row,f) end end)
-    f.history = text(f,"GameFontDisableSmall",15,-310,400); f.history:SetHeight(46)
+    f.review=button(f,"Review all bags",130,151,-276,function() BS.OpenReview("manual",false) end)
+    f.detailsButton=button(f,"Details",124,287,-276,function() if f.row then BS.ShowDetails(f.row,f) end end)
+    f.historyHeading=text(f,"GameFontDisableSmall",16,-395,428,"RECENT ACTIONS")
+    f.history = text(f,"GameFontDisableSmall",16,-410,428); f.history:SetHeight(36)
     f.history:SetJustifyV("TOP")
+    f.history:SetTextColor(.55,.62,.68)
+    f.evaluator=text(f,"GameFontDisableSmall",16,-450,428);f.evaluator:SetTextColor(.45,.53,.59)
     f:SetScript("OnHide",function() BS.guidanceManual=false; BS.guidanceDismissed=true end)
-    f.candidateOwner = CreateFrame("Frame",nil,f)
-    f.candidateOwner:SetPoint("TOPLEFT",15,-112); f.candidateOwner:SetSize(400,80)
-    f.candidateOwner:EnableMouse(true)
-    f.candidateOwner:SetScript("OnEnter",function(self) if f.row then BS.Tooltip(f.row,self) end end)
-    f.candidateOwner:SetScript("OnLeave",function() GameTooltip:Hide() end)
 end
 
 function BS.TakeReviewBinding()

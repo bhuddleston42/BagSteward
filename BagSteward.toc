@@ -2,7 +2,7 @@
 ## Title: Bag Steward
 ## Notes: Stack-value discard advice and AH/vendor/disenchant review, with LibDataBroker and Baganator.
 ## Author: Baraius
-## Version: 0.4.2
+## Version: 0.4.3
 ## X-Curse-Project-ID: 1799860
 ## OptionalDeps: ItemTree, DaylightRecipes, DaylightUI, DaylightUI_Bags, Auctionator, TradeSkillMaster, Baganator, Bazooka, QuestieDB, Questie, RXPGuides
 ## SavedVariables: BagStewardDB

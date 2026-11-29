@@ -1,3 +1,10 @@
+## 0.4.3
+
+- Redesign Make room with item icons, stack quantities, colored advice and a quieter action history.
+- Show carried and incoming loot as separate item cards when blocked loot is available, with whole-stack values, reasons and item tooltips.
+- Show the quoted value difference for a higher-value incoming stack. Unknown prices and useful incoming items retain their existing advice.
+- Preserve candidate selection, Keep protections and named drop confirmations.
+
 ## 0.4.2
 
 - Keep working food-buff stock for the character, separately from restorative food and hunter pet food.
