@@ -569,7 +569,7 @@ local checkOptions = {
     {"autoAH", "Open review at the auction house"},
     {"lootHelper", "Attach helper to loot frame when bags are full"},
     {"bagMarks", "Show Baganator route letters (K/V/A/B/D/?)"},
-    {"confirmDrop", "Confirm destroying a whole stack"},
+    {"confirmDrop", "Confirm routine stack drops"},
     {"confirmSell", "Confirm selling a stack"},
     {"minimapButton", "Show minimap button (LibDBIcon)"},
     {"ignoreQuest", "Auto-keep quest items"},
@@ -618,7 +618,7 @@ local function MakeOptions()
         end
     end)
     Text(f,"GameFontHighlight",21,-448,355,
-        "Practical uses ItemTree facts without an automatic gear Keep for future training or levels.\n\nEnable Ctrl+D above, or bind Make room in Key Bindings. Click the named stack to request a confirmed drop. Keep marks every copy on this character.\n\nReview all bags for kept items and more choices. Legacy appraisal tuning is at the right; it is used only with Bag Steward appraisal.")
+        "Practical uses ItemTree facts without an automatic gear Keep for future training or levels.\n\nEnable Ctrl+D above, or bind Make room in Key Bindings. Drop uses the displayed stack. Kept-item overrides always confirm. Keep marks every copy on this character.\n\nReview all bags for kept items and more choices. Legacy appraisal tuning is at the right; it is used only with Bag Steward appraisal.")
     f.description = Text(f, "GameFontDisableSmall", 423, -603, 455,
         "Numbers save on Enter or focus loss. Defaults are conservative assumptions, not market guarantees.")
     for n, spec in ipairs(numberOptions) do

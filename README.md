@@ -64,9 +64,9 @@ The panel and K/V/A badges share the same stack-specific decision. A disposal co
 
 The selected evaluator now drives both the loot helper and Daylight K/V/A badges. The default **Practical / ItemTree facts** uses ItemTree facts, with no automatic gear Keep for future training or levels when the client confirms the item is not usable now. Explicit manual keeps, current quest reserves and profession tools remain protected. **ItemTree** (unchanged verdicts) and **Bag Steward appraisal** (the previous model) are alternatives in settings; only one runs at a time. Missing provider data stays Unknown.
 
-**When enabled in settings, Ctrl+D toggles Make room open or closed; it never deletes.** The same panel opens below the loot window when general bags are full. It compares whole stacks and explains whether leaving the incoming loot is better. Drop shown stack opens a named confirmation and revalidates the stack, cursor and loot before disposal. Keep applies to all copies on this character. Next only changes the displayed candidate. Recent history distinguishes Requested, confirmed Deleted/Sold, and Not confirmed; requests are not reported as completed without a matching bag change.
+**When enabled in settings, Ctrl+D toggles Make room open or closed; it never deletes.** The same panel opens below the loot window when general bags are full. It compares whole stacks and explains whether leaving the incoming loot is better. Drop revalidates the displayed stack, cursor and loot before disposal. Routine confirmation is optional. Keep applies to all copies on this character. Next only changes the displayed candidate. Recent history distinguishes Requested, confirmed Deleted/Sold, and Not confirmed; requests are not reported as completed without a matching bag change.
 
-**Shift-click Drop stack in Make room to discard the displayed stack without its confirmation.** When an incoming item is shown beside it, Bag Steward waits for the deletion's matching bag change and then attempts to loot that one item. It does not loop through candidates or loot the rest of the corpse. Without an open loot window, Shift-click simply discards the displayed stack. Normal clicks retain your confirmation setting; right-click overrides of kept items still require confirmation. The shortcut rechecks the exact carried stack and Keep decision. A changed/closed loot visit, changed item/count/source, occupied cursor, combat, lock or lost space cancels the follow-up. Native bind/quest loot dialogs still apply. The subtitle above the item cards describes the shortcut.
+**Drop stack in Make room discards the displayed unkept stack and picks up the incoming item shown beside it.** Routine drop confirmation defaults off; you can enable **Confirm routine stack drops** in settings. With that option enabled, Shift-click skips the routine popup. A right-click override of a kept item always requires its named confirmation. Bag Steward waits for the deletion's matching bag change before attempting to loot that one item. It does not loop through candidates or loot the rest of the corpse. Without incoming loot, Drop simply discards the displayed stack. Every action rechecks the exact carried stack and Keep decision. A changed/closed loot visit, changed item/count/source, occupied cursor, combat, lock or lost space cancels the follow-up. Native bind/quest loot dialogs still apply.
 
 Pausing RXP automatic discarding is optional. Its previous setting is retained for undo. The optional Ctrl+D shortcut uses a runtime override and leaves saved binding maps intact.
 
@@ -97,7 +97,7 @@ The LDB text shows the next candidate, its quantity and the modeled loss for the
 | Input | Action |
 |---|---|
 | Left-click | Toggle the review window |
-| Shift-left-click | Drop the current candidate, with confirmation by default |
+| Shift-left-click | Drop the current candidate; routine confirmation is optional |
 | Right-click | Settings |
 | Ctrl-right-click | Keep that item on this character |
 | Ctrl-left-click | Sell the candidate at an open vendor, with confirmation by default |
@@ -199,7 +199,7 @@ The discard score is the greatest modeled realizable return from vendor, AH or D
 
 Lua 5.1 syntax checked; behavior executed with Fengari and mocked WoW APIs, including the actual embedded LDB and LibDBIcon libraries. Tests cover valuation, missing/stale data, full general versus specialty bags, quest/tool protection, turn-in reserves and surplus, completed collections awaiting hand-in, RXP/QuestieDB deduplication and shared quest items, provider notifications, UI Keep → All → Vendor behavior, keep persistence through saved-variable serialization/reinitialization, compact LDB text, minimap controls/position, Baganator marks, vendor/AH contexts, public price APIs and action revalidation. Keeping an item also blocks previously opened sale/destruction confirmations for it.
 
-**Client appearance and live vendor/auction interactions need checking in game.** Check /bstew, visit a vendor and an AH, then verify the letters and appraisal math in Details against a few known items. Native tooltip routing, unchanged item identity, explicit details opening and preserved appraisal text are covered by offline checks. Actions are opt-in clicks and confirmed by default.
+**Client appearance and live vendor/auction interactions need checking in game.** Check /bstew, visit a vendor and an AH, then verify the letters and appraisal math in Details against a few known items. Native tooltip routing, unchanged item identity, explicit details opening and preserved appraisal text are covered by offline checks. Actions require an explicit click. Routine drop confirmation is optional; kept-item overrides always confirm.
 
 TSM/Auctionator may still have missing, stale or unrealistic data. Recommendations should be read with their quoted source and assumptions. An API failure falls back to the remaining data instead of inventing a market value.
 

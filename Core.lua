@@ -372,7 +372,7 @@ function BS.TryLootAfterDrop(entry)
     if not ok then BS.Print("Stack deleted; pick up the remaining loot normally.") end
 end
 
-function BS.RequestAction(row, selling, requestedLoot, overrideProviderKeep)
+function BS.RequestAction(row, selling, requestedLoot, overrideProviderKeep, lootAfterDrop)
     if not row then BS.Print("No eligible stack selected."); return end
     local target = BS.Copy(row.item)
     local item, why, current = BS.ValidateTarget(target, selling, overrideProviderKeep==true, true)
@@ -391,9 +391,10 @@ function BS.RequestAction(row, selling, requestedLoot, overrideProviderKeep)
         if item.quest then detail = detail .. "\nQUEST ITEM: check its use." end
         if item.bound then detail = detail .. "\nSoulbound item." end
         if row.unknown then detail = detail .. "\nValue is uncertain." end
-        StaticPopup_Show(key, detail, nil, {target = target, selling = selling, loot = requestedLoot, providerOverride=override})
+        StaticPopup_Show(key, detail, nil, {target = target, selling = selling, loot = requestedLoot, providerOverride=override,
+            lootAfterDrop=lootAfterDrop and BS.Copy(lootAfterDrop)})
     else
-        BS.ExecuteAction(target, selling, requestedLoot, override)
+        BS.ExecuteAction(target, selling, requestedLoot, override, lootAfterDrop)
     end
 end
 
@@ -401,7 +402,7 @@ for _, action in ipairs({"DROP", "SELL"}) do
     StaticPopupDialogs["BAGSTEWARD_" .. action] = {
         text = (action == "SELL" and "Sell this whole stack?\n%s" or "Permanently destroy this whole stack?\n%s"),
         button1 = action == "SELL" and "Sell stack" or "Destroy stack", button2 = CANCEL,
-        OnAccept = function(_, data) if data then BS.ExecuteAction(data.target, data.selling, data.loot, data.providerOverride) end end,
+        OnAccept = function(_, data) if data then BS.ExecuteAction(data.target, data.selling, data.loot, data.providerOverride, data.lootAfterDrop) end end,
         timeout = 0, whileDead = false, hideOnEscape = true, preferredIndex = 3,
     }
 end

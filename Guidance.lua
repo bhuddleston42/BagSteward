@@ -76,7 +76,8 @@ end
 
 function BS.GuidanceAdvice(row, incoming)
     if not row then return "Review kept items, visit a vendor, or use a mailbox.", "No unkept stack to suggest", "caution" end
-    if not incoming then return "Click Drop to confirm, or Shift-click to discard this stack now.", "One stack, one free slot", "neutral" end
+    if not incoming then return BS.db.confirmDrop and "Click Drop to confirm, or Shift-click to discard this stack now." or
+        "Dropping this whole stack frees one bag slot.", "One stack, one free slot", "neutral" end
     if BS.IsKept(incoming) then return "The incoming item has a current use. This unkept stack can make room.", "Make room for useful loot", "positive" end
     if row.unknown or incoming.unknown then return "A value is unknown. Compare the items before giving up a stack.", "Check both items first", "caution" end
     if incoming.loss <= row.loss then return "Leave this loot: the carried stack is worth at least as much.", "Keep what you have", "caution" end
@@ -149,8 +150,9 @@ local function PaintGuidance(f,row,incoming,waiting)
         PaintCard(f.incomingCard,nil,cardWidth)
     end
     f.subtitle:SetWidth(width-32)
-    f.subtitle:SetText(comparing and "Shift-click Drop: discard now and loot the item shown beside it." or
-        (waiting and "Waiting for loot details. Review your carried items meanwhile." or "Shift-click Drop: discard this stack without confirmation."))
+    f.subtitle:SetText(BS.db.confirmDrop and "Drop asks for confirmation; Shift-click skips it." or
+        (comparing and "Drop this stack and loot the item shown beside it." or
+        (waiting and "Waiting for loot details. Review your carried items meanwhile." or "Drop discards the displayed stack without confirmation.")))
     local body,title,tone=BS.GuidanceAdvice(row,incoming)
     if tone=="positive" and incoming and not BS.IsKept(incoming) and not row.unknown and not incoming.unknown
         and type(row.loss)=="number" and type(incoming.loss)=="number" then
@@ -209,6 +211,7 @@ function BS.RefreshGuidance(nextCandidate)
     f.status:SetText(string.format("%s  ·  %d/%d general slots free",free==0 and "Bags full" or "Bag review",free,BS.total or 0))
     f.status:SetTextColor(unpack(free==0 and tones.caution or tones.neutral))
     f.drop:SetEnabled(row~=nil and row.item.loaded and not BS.IsKept(row) and not InCombatLockdown() and not BS.pendingDisposal)
+    f.drop:SetText(BS.db.confirmDrop and "Drop stack…" or "Drop stack")
     f.keep:SetEnabled(row~=nil)
     f.next:SetEnabled(#candidates>1)
     f.next:SetText(#candidates>0 and ("Next (" .. index .. "/" .. #candidates .. ")") or "Next")
@@ -249,8 +252,8 @@ function BS.CreateGuidance()
     f.drop = button(f,"Drop stack…",145,16,-330,function()
         -- Use the target that was actually displayed, not the new top of a rescan.
         if f.row and Same(f.target,f.row.item) then
-            if IsShiftKeyDown() then BS.QuickDropShown(f.target,f.need)
-            else BS.RequestAction(f.row,false,f.need) end
+            if IsShiftKeyDown() or not BS.db.confirmDrop then BS.QuickDropShown(f.target,f.need)
+            else BS.RequestAction(f.row,false,f.need,nil,f.need) end
         end
     end)
     f.keep = button(f,"Keep item",112,166,-246,function() if f.row then BS.SetIgnored(f.row,true) end end)

@@ -5,7 +5,7 @@ BS.defaults = {
     evaluator = "practical", autoVendor = true, autoAH = true, lootHelper = true, bagMarks = true,
     makeRoomHotkey = false, pauseRXPDiscard = false,
     minimapButton = true, ignoreQuest = true, ignoreTools = true,
-    confirmDrop = true, confirmSell = true, duration = 3, attempts = 2,
+    confirmDrop = false, confirmSell = true, duration = 3, attempts = 2,
     ahCut = 0.05, defaultSaleRate = 0.35, minGain = 100, relativeGain = 0.25,
     copperPerHour = 0, secondsPerListing = 15, deSeconds = 5,
     deRealization = 0.85, depositFloor = 100, maxAge = 3,

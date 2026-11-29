@@ -144,6 +144,8 @@ BS.Initialize()
 check(not BS.db.makeRoomHotkey and not BS.db.pauseRXPDiscard,"explicit opt-outs survive initialization")
 BagStewardDB={}
 BS.Initialize()
+check(BS.db.confirmDrop==false,"new installations default routine drop confirmations off")
+BS.db.confirmDrop=true -- exercise the optional confirmation path below
 BS.UpdateBroker=noop
 BS.CreateUI()
 BS.Scan()
@@ -419,6 +421,18 @@ end
 local countBefore,target,need=resetQuick(true)
 BS.loot.drop.scripts.OnClick()
 check(PopupData and deletions==countBefore and #lootCalls==0,"normal Make room click still confirms and never loots")
+StaticPopupDialogs[PopupKey].OnAccept(nil,PopupData)
+check(deletions==countBefore+1 and #lootCalls==0,"optional confirmed Make room flow waits for actual deletion before looting")
+finishQuick()
+check(#lootCalls==1 and lootCalls[1]==1,"optional confirmation keeps the same single-item follow-up loot")
+countBefore=resetQuick(true);BS.db.confirmDrop=false;BS.RefreshGuidance()
+BS.loot.drop.scripts.OnClick()
+check(deletions==countBefore+1 and not PopupData and #lootCalls==0,"ordinary Make room click drops without a popup when routine confirmation is off")
+finishQuick()
+check(#lootCalls==1 and lootCalls[1]==1,"ordinary Drop loots only the shown incoming item after confirmed disposal")
+countBefore=resetQuick(false);BS.db.confirmDrop=false;BS.RefreshGuidance()
+BS.loot.drop.scripts.OnClick();finishQuick()
+check(deletions==countBefore+1 and not PopupData and #lootCalls==0,"ordinary manual Drop without confirmation discards only the displayed stack")
 countBefore,target,need=resetQuick(true);shift=true
 BS.loot.drop.scripts.OnClick()
 check(deletions==countBefore+1 and not PopupData and #lootCalls==0,"Shift-click deletes only the displayed stack without a popup and waits for bag confirmation")

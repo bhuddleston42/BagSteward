@@ -1,9 +1,10 @@
 ## 0.4.4
 
+- Ordinary Make room Drop now uses the single-stack drop-and-loot flow. Routine confirmations default off and remain optional in settings; explicit kept-item overrides always confirm.
 - Shift-click Drop stack in Make room to discard the displayed unkept stack without confirmation.
 - After a confirmed deletion, attempt to loot only the incoming item shown beside it. Without incoming loot, the shortcut only discards the displayed stack.
 - Recheck stack identity, Keep decisions, the loot visit/source/item/count, bag space, cursor, combat and locks. Repeated clicks cannot discard another stack while disposal is pending; follow-up loot is attempted once.
-- Preserve ordinary confirmations, explicit kept-item override confirmations and the Ctrl+D open/close toggle.
+- Retain optional routine confirmations, explicit kept-item override confirmations and the Ctrl+D open/close toggle.
 
 ## 0.4.3
 
