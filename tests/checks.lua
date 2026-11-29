@@ -387,4 +387,97 @@ check(BS.char.ignored[9900] and not BS.char.banked[9900],"Keep in bags restores 
 BS.SetBanked(manualBank)
 BS.GetItemActions({item=manualBank.item,absent=true,verdict="Bank"}).keep.run()
 check(not BS.char.banked[9900] and BS.char.releasedKeeps[9900],"Stop keeping overrides a Bank choice too")
-print("Passed "..checks.." provider, KVA, loot-comparison, stable-target, binding, and disposal-history checks.")
+-- Exercise the real Make room click and disposal event path, never real items.
+local shift, lootSource, lootQuantity, lootLocked, lootLink, lootCount = false, "corpse-a", 1, false, "item:4", 2
+local lootCalls = {}
+function IsShiftKeyDown() return shift end
+function GetLootSourceInfo() return lootSource,lootQuantity end
+function GetNumLootItems() return lootCount end
+function GetLootSlotInfo() return 133784,"Incoming",lootQuantity,nil,nil,lootLocked end
+function GetLootSlotLink() return lootLink end
+function LootSlot(slot) lootCalls[#lootCalls+1]=slot end
+local function resetQuick(withLoot)
+    combat,cursor,shift=false,nil,false
+    lootSource,lootQuantity,lootLocked,lootLink,lootCount="corpse-a",1,false,"item:4",2
+    lootCalls={}; PopupData=nil
+    BS.pendingDisposal=nil; BS.char.history={}
+    BS.char.ignored,BS.char.banked,BS.char.releasedKeeps,BS.char.releasedQuestKeeps={},{},{},{}
+    facts[1]={known=true,keep={tags={"vendor"},line="No current use"}}
+    facts[4]={known=true,keep={tags={"vendor"},line="No current use"}}
+    items[1]={itemID=1,hyperlink="item:1",stackCount=2,isBound=false,guid="quick-a"}
+    items[2]={itemID=2,hyperlink="item:2",stackCount=1,isBound=false,guid="quick-b"}
+    items[3]={itemID=3,hyperlink="item:3",stackCount=1,isBound=false,guid="quick-c"}
+    BS.db.evaluator,BS.db.confirmDrop="practical",true
+    BS.lootOpen=withLoot; BS.lootSession=(BS.lootSession or 0)+1
+    BS.guidanceManual,BS.guidanceDismissed=true,false
+    BS.Scan()
+    return deletions,BS.Copy(BS.loot.target),BS.loot.need
+end
+local function finishQuick()
+    BS.events.scripts.OnEvent(BS.events,"BAG_UPDATE_DELAYED")
+end
+local countBefore,target,need=resetQuick(true)
+BS.loot.drop.scripts.OnClick()
+check(PopupData and deletions==countBefore and #lootCalls==0,"normal Make room click still confirms and never loots")
+countBefore,target,need=resetQuick(true);shift=true
+BS.loot.drop.scripts.OnClick()
+check(deletions==countBefore+1 and not PopupData and #lootCalls==0,"Shift-click deletes only the displayed stack without a popup and waits for bag confirmation")
+check(BS.pendingDisposal and not BS.loot.drop.enabled,"pending disposal disables Make room's Drop button")
+check(not BS.QuickDropShown(target,need) and deletions==countBefore+1,"repeated quick clicks cannot discard a second stack while confirmation is pending")
+finishQuick()
+check(BS.char.history[1].status=="Deleted" and #lootCalls==1 and lootCalls[1]==1,"confirmed deletion loots exactly the displayed slot, leaving other loot alone")
+finishQuick();BS.TryLootAfterDrop(BS.char.history[1])
+check(#lootCalls==1,"repeat bag events and callbacks never retry or chain loot")
+countBefore=resetQuick(false);shift=true;BS.loot.drop.scripts.OnClick();finishQuick()
+check(deletions==countBefore+1 and not PopupData and #lootCalls==0,"manual Shift-click also works without an open loot window")
+for _,change in ipairs({
+    function()items[1].stackCount=3 end,
+    function()items[1].guid="replacement" end,
+    function()items[1].hyperlink="item:1:changed" end,
+    function()items[1].isLocked=true end,
+    function()combat=true end,
+    function()cursor={id=2,link="item:2"}end,
+    function()BS.char.ignored[1]="Keep"end,
+    function()BS.char.banked[1]="Bank"end,
+    function()lootQuantity=2 end,
+    function()lootSource="corpse-b"end,
+    function()BS.lootSession=BS.lootSession+1 end,
+})do
+    countBefore,target,need=resetQuick(true);change()
+    check(not BS.QuickDropShown(target,need) and deletions==countBefore and #lootCalls==0,"quick shortcut revalidates stack, Keep/Bank, cursor, combat and loot identity before deletion")
+end
+for _,change in ipairs({
+    function()BS.lootOpen=false end,
+    function()BS.events.scripts.OnEvent(BS.events,"LOOT_CLOSED");BS.events.scripts.OnEvent(BS.events,"LOOT_OPENED")end,
+    function()lootLink="item:2"end,
+    function()lootQuantity=2 end,
+    function()lootSource="corpse-b"end,
+    function()lootLocked=true end,
+    function()combat=true end,
+    function()lootCount=0 end,
+    function()items[1]={itemID=2,hyperlink="item:2",stackCount=1,guid="new-occupant"}end,
+})do
+    countBefore,target,need=resetQuick(true)
+    assert(BS.QuickDropShown(target,need));change();finishQuick()
+    check(deletions==countBefore+1 and BS.char.history[1].status=="Deleted" and #lootCalls==0,"changed/closed loot, combat, lock or lost space cancels the follow-up without another deletion")
+end
+countBefore,target,need=resetQuick(true);assert(BS.QuickDropShown(target,need))
+cursor={id=2,link="item:2"};finishQuick();cursor=nil;finishQuick()
+check(#lootCalls==0,"using the cursor while deletion is pending cancels follow-up loot permanently")
+countBefore,target,need=resetQuick(true)
+local normalPickup=C_Container.PickupContainerItem
+C_Container.PickupContainerItem=function()cursor={id=2,link="item:2"}end
+check(not BS.QuickDropShown(target,need) and deletions==countBefore and not BS.pendingDisposal,"cursor pickup mismatch cannot delete or schedule loot")
+C_Container.PickupContainerItem=normalPickup
+countBefore,target,need=resetQuick(true);assert(BS.QuickDropShown(target,need))
+items[1]={itemID=1,hyperlink="item:1",stackCount=2,guid="quick-a"};finishQuick()
+check(#lootCalls==0 and BS.char.history[1].status=="Requested","unconfirmed disposal never triggers loot")
+BS.CancelDisposal("client did not delete");finishQuick()
+check(#lootCalls==0 and not BS.char.history[1].lootAfterDrop,"cancelled disposal clears its one-shot loot request")
+countBefore,target,need=resetQuick(true);assert(BS.QuickDropShown(target,need))
+local normalLoot=LootSlot
+function LootSlot(slot)lootCalls[#lootCalls+1]=slot;error("client rejected loot")end
+finishQuick();finishQuick();LootSlot=normalLoot
+check(#lootCalls==1 and BS.char.history[1].status=="Deleted","native loot rejection is contained and is not retried or reported as successful loot")
+check(not BS.QuickDropShown(nil),"empty selection is harmless")
+print("Passed "..checks.." provider, KVA, loot-comparison, stable-target, binding, quick-drop and disposal-history checks.")

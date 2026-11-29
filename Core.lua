@@ -95,6 +95,20 @@ function BS.ReadItem(bag, slot)
     return item
 end
 
+function BS.LootSourceKey(slot)
+    if not GetLootSourceInfo then return end
+    local values = {pcall(GetLootSourceInfo, slot)}
+    if not values[1] or #values < 2 then return end
+    table.remove(values, 1)
+    for n,value in ipairs(values) do values[n] = tostring(value) end
+    return table.concat(values, ":")
+end
+
+function BS.LootVisitMatches(loot)
+    return BS.lootOpen and loot.session == BS.lootSession and
+        (not loot.sourceKey or loot.sourceKey == BS.LootSourceKey(loot.slot))
+end
+
 function BS.ReadBlockedLoot(onlySlot)
     local pending, waiting = {}, false
     if not BS.lootOpen then return pending, waiting end
@@ -116,6 +130,7 @@ function BS.ReadBlockedLoot(onlySlot)
                         icon = icon or info[10],
                         stackSize = info[8], class = info[12], reagent = info[17],
                         family = getFamily(id) or 0, capacity = 0,
+                        session = BS.lootSession, sourceKey = BS.LootSourceKey(slot),
                     }
                 else
                     waiting = true
@@ -290,13 +305,14 @@ function BS.ValidateTarget(target, selling, providerOverride, reviewOnly)
 end
 
 local function LootDropStillHelps(item, requestedLoot)
+    if not BS.LootVisitMatches(requestedLoot) then return false end
     local blocked = BS.ReadBlockedLoot(requestedLoot.slot)
     local loot = blocked[1]
     return loot and loot.link == requestedLoot.link and loot.quantity == requestedLoot.quantity and
         loot.stackSize == requestedLoot.stackSize and BS.LootDropHelps(item, loot)
 end
 
-function BS.ExecuteAction(target, selling, requestedLoot, providerOverride)
+function BS.ExecuteAction(target, selling, requestedLoot, providerOverride, lootAfterDrop)
     local item, why = BS.ValidateTarget(target, selling, providerOverride)
     if not item then BS.Print(why); return false end
     if requestedLoot and not LootDropStillHelps(item, requestedLoot) then
@@ -305,6 +321,9 @@ function BS.ExecuteAction(target, selling, requestedLoot, providerOverride)
         return false
     end
     if BS.BeginDisposal then BS.BeginDisposal(item, selling) end
+    if lootAfterDrop and not selling and BS.pendingDisposal then
+        BS.pendingDisposal.lootAfterDrop = BS.Copy(lootAfterDrop)
+    end
     if selling then
         C_Container.UseContainerItem(item.bag, item.slot)
     else
@@ -320,6 +339,37 @@ function BS.ExecuteAction(target, selling, requestedLoot, providerOverride)
     end
     BS.QueueScan()
     return true
+end
+
+-- Only the deliberate Make room shortcut bypasses its confirmation. It never
+-- grants a Keep override, and one click can discard at most this exact stack.
+function BS.QuickDropShown(target, requestedLoot)
+    if not target then BS.Print("No eligible stack selected."); return false end
+    if BS.pendingDisposal then BS.Print("Wait for the current stack action to finish."); return false end
+    local ok = BS.ExecuteAction(BS.Copy(target), false, requestedLoot, nil, requestedLoot)
+    if ok then BS.RefreshGuidance() end
+    return ok
+end
+
+function BS.TryLootAfterDrop(entry)
+    local loot = entry.lootAfterDrop
+    entry.lootAfterDrop = nil -- one attempt, including when the client rejects it
+    if not loot then return end
+    local function changed()
+        BS.Print("Stack deleted; the loot or available space changed. Pick up the remaining loot normally.")
+    end
+    if not BS.LootVisitMatches(loot) or InCombatLockdown() or
+        (GetCursorInfo and GetCursorInfo() ~= nil) or not LootSlot or
+        loot.slot > (GetNumLootItems() or 0) then changed(); return end
+    local kind = Enum and Enum.LootSlotType and Enum.LootSlotType.Item or LOOT_SLOT_ITEM or 1
+    local _, _, quantity, _, _, locked = GetLootSlotInfo(loot.slot)
+    if GetLootSlotType(loot.slot) ~= kind or locked or quantity ~= loot.quantity or
+        GetLootSlotLink(loot.slot) ~= loot.link then changed(); return end
+    local blocked, waiting = BS.ReadBlockedLoot(loot.slot)
+    if #blocked > 0 or waiting then changed(); return end
+    -- Native loot rules and any bind/quest confirmation still apply.
+    local ok = pcall(LootSlot, loot.slot)
+    if not ok then BS.Print("Stack deleted; pick up the remaining loot normally.") end
 end
 
 function BS.RequestAction(row, selling, requestedLoot, overrideProviderKeep)
@@ -384,8 +434,10 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
     elseif event == "AUCTION_HOUSE_CLOSED" then
         BS.atAH = false; BS.CloseContext("ah"); BS.QueueScan()
     elseif event == "LOOT_OPENED" then
+        BS.lootSession = (BS.lootSession or 0) + 1
         BS.lootOpen, BS.inventoryFull = true, false; BS.QueueScan()
     elseif event == "LOOT_CLOSED" then
+        BS.lootSession = (BS.lootSession or 0) + 1
         BS.lootOpen, BS.inventoryFull = false, false; BS.UpdateLoot()
     elseif event == "LOOT_SLOT_CLEARED" then
         if BS.lootOpen then BS.QueueScan() end

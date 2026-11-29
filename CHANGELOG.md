@@ -1,3 +1,10 @@
+## 0.4.4
+
+- Shift-click Drop stack in Make room to discard the displayed unkept stack without confirmation.
+- After a confirmed deletion, attempt to loot only the incoming item shown beside it. Without incoming loot, the shortcut only discards the displayed stack.
+- Recheck stack identity, Keep decisions, the loot visit/source/item/count, bag space, cursor, combat and locks. Repeated clicks cannot discard another stack while disposal is pending; follow-up loot is attempted once.
+- Preserve ordinary confirmations, explicit kept-item override confirmations and the Ctrl+D open/close toggle.
+
 ## 0.4.3
 
 - Redesign Make room with item icons, stack quantities, colored advice and a quieter action history.
