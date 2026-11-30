@@ -86,9 +86,7 @@ function BS.ReadItem(bag, slot)
         item.quest=permanentQuest or item.questUse.blocked
     end
     item.tool = BS.IsProfessionTool(item.id, item.classID, item.subClassID)
-    item.gear = (item.classID == 2 or item.classID == 4) and
-        item.quality and item.quality >= 2 and item.quality <= 4 and
-        item.equipLoc ~= "INVTYPE_BAG" and item.equipLoc ~= ""
+    item.gear = BS.IsDisenchantGear(item)
     if not item.loaded and C_Item and C_Item.RequestLoadItemDataByID then
         C_Item.RequestLoadItemDataByID(item.id)
     end
@@ -183,6 +181,51 @@ function BS.ReadCarriedItems()
     return items
 end
 
+function BS.KnowsDisenchant()
+    for _,fn in pairs({C_SpellBook and C_SpellBook.IsSpellKnown, IsPlayerSpell, IsSpellKnown}) do
+        if type(fn)=="function" then
+            local ok,value=pcall(fn,13262)
+            if ok and (not issecretvalue or not issecretvalue(value)) and value==true then return true end
+        end
+    end
+    return false
+end
+
+function BS.CanDisenchant(item,facts)
+    if not BS.KnowsDisenchant() then return false,"Disenchant is not known on this character." end
+    if not item or not item.loaded then return false,"Item data is not ready." end
+    if item.count~=1 or not BS.IsDisenchantGear(item) then return false,"Choose one uncommon, rare or epic weapon or piece of gear." end
+    facts=facts or BS.ItemTreeFacts(item)
+    if facts and facts.noDisenchant then return false,"This item cannot be disenchanted." end
+    local api=ItemTreeAPI
+    if api and api.version==1 and type(api.NoDisenchant)=="function" then
+        local ok,no=pcall(api.NoDisenchant,item.id)
+        if ok and no==true then return false,"This item cannot be disenchanted." end
+    end
+    return true
+end
+
+function BS.ApplyDisenchantDecision(row,item,ctx,cfg)
+    if not ctx.canDE or row.unknown or row.letter=="K" or row.letter=="B" or
+        BS.IsProtected(row) or not BS.CanDisenchant(item,row.facts) then return end
+    local quote=BS.GetQuote(item)
+    local gross=quote and quote.de
+    if type(gross)~="number" or gross~=gross or gross<=0 or gross>=1e13 then return end
+    local net=math.floor(gross*item.count*(cfg.deRealization or .85)*(1-(cfg.ahCut or .05))-
+        (cfg.copperPerHour or 0)*(cfg.deSeconds or 5)*item.count/3600)
+    local sale=row.letter=="A" and row.auctionNet or row.vendor
+    if type(sale)~="number" then return end
+    local threshold=math.max(cfg.minGain or 100,(row.vendor or 0)*(cfg.relativeGain or .25))
+    row.de,row.grossDE,row.deGain,row.deThreshold=net,gross*item.count,net-sale,threshold
+    row.quote=row.quote or {};row.quote.de,row.quote.deSource=gross,quote.deSource
+    if net>sale and net-sale>=threshold then
+        row.verdict,row.letter,row.loss,row.unknown="DE","D",net,false
+        row.priceSource=quote.deSource or "Expected disenchant materials"
+        row.reason="Expected disenchant materials after costs: "..BS.Money(net)..
+            "; gain over selling: "..BS.Money(net-sale)..". The game checks item eligibility and Enchanting skill."
+    end
+end
+
 function BS.Scan()
     if not BS.initialized then return end
     BS.RebuildQuestNeeds()
@@ -192,8 +235,7 @@ function BS.Scan()
         local f, family = C_Container.GetContainerNumFreeSlots(bag)
         if not SpecialtyBag(bag, family or 0) then free, total = free + (f or 0), total + n end
     end
-    local canDE = (C_SpellBook and C_SpellBook.IsSpellKnown and C_SpellBook.IsSpellKnown(13262)) or
-        (IsPlayerSpell and IsPlayerSpell(13262)) or (IsSpellKnown and IsSpellKnown(13262)) or false
+    local canDE = BS.KnowsDisenchant()
     local ctx = {pressure = total > 0 and 1-free/total or 0, level = UnitLevel("player"),
         money = GetMoney(), ignored = BS.char.ignored, banked = BS.char.banked, releasedQuestKeeps = BS.char.releasedQuestKeeps,
         releasedKeeps = BS.char.releasedKeeps, canDE = canDE}
@@ -409,7 +451,7 @@ end
 
 local events = CreateFrame("Frame")
 BS.events = events
-events:SetScript("OnEvent", function(_, event, arg1, arg2)
+events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
     if event == "ADDON_LOADED" then
         if arg1 == "BagSteward" then BS.Initialize()
         elseif BS.initialized then
@@ -444,6 +486,17 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         if BS.lootOpen then BS.QueueScan() end
     elseif event == "UI_ERROR_MESSAGE" then
         if arg2 == ERR_INV_FULL then BS.inventoryFull = true; BS.QueueScan() end
+    elseif event:match("^UNIT_SPELLCAST_") then
+        local entry=BS.pendingDisposal
+        if arg1=="player" and arg3==13262 and entry and entry.action=="Disenchanted" then
+            if event=="UNIT_SPELLCAST_START" then entry.castGUID=arg2
+            elseif entry.castGUID==arg2 then
+                if event=="UNIT_SPELLCAST_SUCCEEDED" then
+                    entry.spellSucceeded=true;BS.CheckDisposal()
+                else BS.CancelDisposal("Disenchant failed or was interrupted") end
+            end
+        end
+        BS.QueueScan()
     elseif event == "BAG_UPDATE_DELAYED" then
         BS.bagRevision = BS.bagRevision + 1
         if BS.CheckDisposal then BS.CheckDisposal() end
@@ -458,6 +511,7 @@ for _, event in ipairs({"ADDON_LOADED", "PLAYER_LOGIN", "BAG_UPDATE_DELAYED",
     "PLAYER_MONEY", "PLAYER_LEVEL_UP", "SPELLS_CHANGED", "QUEST_LOG_UPDATE",
     "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN",
     "MERCHANT_SHOW", "MERCHANT_CLOSED", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
+    "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED",
     "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "LOOT_OPENED", "LOOT_CLOSED", "LOOT_SLOT_CLEARED", "UI_ERROR_MESSAGE"}) do
     events:RegisterEvent(event)
 end

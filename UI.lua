@@ -18,8 +18,8 @@ local function Button(parent, text, width, x, y, fn)
     b:SetSize(width, 24); b:SetPoint("TOPLEFT", x, y); b:SetText(text); b:SetScript("OnClick", fn)
     return b
 end
-local function Window(name, title, width, height)
-    local f = CreateFrame("Frame", name, UIParent, "BackdropTemplate")
+local function Window(name, title, width, height, template)
+    local f = CreateFrame("Frame", name, UIParent, template or "BackdropTemplate")
     f:SetSize(width, height); f:SetFrameStrata("DIALOG"); f:SetClampedToScreen(true)
     f:SetBackdrop({bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 16,
@@ -319,7 +319,7 @@ function BS.VisibleRows()
 end
 
 local function FilterLabel(filter)
-    return filter=="Keep" and "Kept items" or filter=="Bank" and "Bank / bank alt" or filter=="Manual" and "Your keeps" or filter
+    return filter=="DE" and "Disenchant" or filter=="Keep" and "Kept items" or filter=="Bank" and "Bank / bank alt" or filter=="Manual" and "Your keeps" or filter
 end
 function BS.SetReviewFilter(filter)
     local valid=false
@@ -337,6 +337,81 @@ function BS.SearchItem(row)
     local ok,err=pcall(api.MultiSearchExact,"BagSteward",{row.item.name})
     if not ok then BS.Print("Auctionator search unavailable: "..tostring(err)) end
 end
+
+local function DisarmDisenchant(button)
+    button:SetAttribute("type1",nil)
+    button:SetAttribute("spell1",nil)
+    button:SetAttribute("target-bag",nil)
+    button:SetAttribute("target-slot",nil)
+end
+
+function BS.ShowDisenchant(row)
+    if InCombatLockdown() then BS.Print("Try again out of combat.");return false end
+    local target=row and BS.Copy(row.item)
+    local item,why,current=BS.ValidateTarget(target,false,true,true)
+    if not item then BS.Print(why);return false end
+    local eligible,reason=BS.CanDisenchant(item,current.facts)
+    if not eligible then BS.Print(reason);return false end
+    if BS.pendingDisposal then BS.Print("Wait for the current item action to finish.");return false end
+    local f=BS.disenchant
+    if not f then
+        f=Window("BagStewardDisenchant","Disenchant item",410,270,"BackdropTemplate,SecureHandlerStateTemplate")
+        BS.disenchant=f;f:SetPoint("CENTER")
+        f.icon=f:CreateTexture(nil,"ARTWORK");f.icon:SetSize(48,48);f.icon:SetPoint("TOPLEFT",20,-52)
+        f.name=Text(f,"GameFontNormalLarge",82,-52,300)
+        f.value=Text(f,"GameFontHighlightSmall",20,-112,370)
+        f.warning=Text(f,"GameFontHighlightSmall",20,-161,370)
+        f.warning:SetTextColor(1,.75,.35)
+        -- The menu only prepares this frame. Blizzard's secure spell action
+        -- targets this exact bag/slot on the user's separate physical click.
+        local b=CreateFrame("Button",nil,f,"UIPanelButtonTemplate,SecureActionButtonTemplate")
+        f.action=b;b:SetSize(180,28);b:SetPoint("BOTTOMLEFT",20,20);b:SetText("Disenchant item")
+        b:RegisterForClicks("LeftButtonUp");b:SetAttribute("useOnKeyDown",false);b:SetAttribute("unit","none")
+        b:SetScript("PreClick",function(self,button)
+            if InCombatLockdown() then return end -- secure state handler has disarmed/hidden it
+            DisarmDisenchant(self)
+            if button~="LeftButton" then return end
+            if SpellIsTargeting and SpellIsTargeting() then BS.Print("Finish or cancel your current spell target first.");return end
+            if BS.pendingDisposal then BS.Print("Wait for the current item action to finish.");return end
+            local fresh,errorText,decision=BS.ValidateTarget(f.target,false,f.override)
+            if not fresh then BS.Print(errorText);return end
+            local canDE,whyNot=BS.CanDisenchant(fresh,decision.facts)
+            if not canDE then BS.Print(whyNot);return end
+            BS.BeginDisposal(fresh,false,"Disenchanted")
+            self:SetAttribute("spell1",13262);self:SetAttribute("type1","spell")
+            self:SetAttribute("target-bag",fresh.bag);self:SetAttribute("target-slot",fresh.slot)
+        end)
+        b:SetScript("PostClick",function(self)
+            if not InCombatLockdown() then DisarmDisenchant(self);f:Hide() end
+            BS.QueueScan()
+        end)
+        Button(f,"Cancel",100,270,-222,function()f:Hide()end)
+        f:SetScript("OnHide",function()
+            if not InCombatLockdown() then DisarmDisenchant(b) end
+            f.target,f.override=nil,nil
+        end)
+        f:SetFrameRef("action",b)
+        f:SetAttribute("_onstate-combat",[[
+            if newstate=="combat" then
+                local b=self:GetFrameRef("action")
+                b:SetAttribute("type1",nil);b:SetAttribute("spell1",nil)
+                b:SetAttribute("target-bag",nil);b:SetAttribute("target-slot",nil)
+                self:Hide()
+            end
+        ]])
+        RegisterStateDriver(f,"combat","[combat] combat; peace")
+    end
+    DisarmDisenchant(f.action)
+    f.target=BS.Copy(item);f.override={allowKeep=BS.IsKept(current)}
+    f.icon:SetTexture(item.icon);f.name:SetText(item.link or item.name)
+    local q=BS.GetQuote(item)
+    f.value:SetText("Expected materials: "..BS.Money(q and q.de).."\nVendor: "..BS.Money(current.vendor)..
+        "\nMaterial prices are estimates. The game checks Enchanting skill and item eligibility.")
+    f.warning:SetText((BS.IsKept(current) and "Override "..current.verdict.." for this item only. " or "")..
+        "This destroys the named item to produce enchanting materials.")
+    f:Show();return true
+end
+
 function BS.GetItemActions(row)
     if not row then return {} end
     -- Menu callbacks retain the named stack, not the recycled row button.
@@ -354,6 +429,8 @@ function BS.GetItemActions(row)
             run=function()BS.RequestAction(snap,true,nil,true)end},
         drop={label=kept and "Drop stack (override Keep...)" or "Drop stack",enabled=actionable,
             run=function()BS.RequestAction(snap,false,nil,true)end},
+        disenchant={label="Disenchant item...",visible=BS.KnowsDisenchant(),
+            enabled=actionable and BS.CanDisenchant(snap.item,snap.facts),run=function()BS.ShowDisenchant(snap)end},
         search={label="Search AH",enabled=not snap.absent and BS.atAH==true and api and api.MultiSearchExact~=nil,
             run=function()BS.SearchItem(snap)end},
     }
@@ -366,9 +443,9 @@ function BS.ShowItemMenu(row,owner)
     MenuUtil.CreateContextMenu(owner,function(_,root)
         root:CreateTitle(row.item.name.." x"..row.item.count)
         root:CreateTitle(BS.Color(row.verdict,row.verdict).."  "..BS.Money(Value(row)))
-        for _,id in ipairs({"details","keep","bank","sell","drop","search"}) do
+        for _,id in ipairs({"details","keep","bank","sell","drop","disenchant","search"}) do
             local action=actions[id]
-            root:CreateButton(action.label,action.run):SetEnabled(not not action.enabled)
+            if action.visible~=false then root:CreateButton(action.label,action.run):SetEnabled(not not action.enabled) end
         end
     end)
 end

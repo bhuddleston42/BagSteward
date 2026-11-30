@@ -1,5 +1,7 @@
 ## 0.4.4
 
+- Add shared purple D recommendations for enchanters when expected materials beat selling by the configured gain threshold. Preserve current-use Keep and Bank choices; keep D items out of Daylight's automatic seller and Mail Steward's automatic mail selection.
+- Add right-click Disenchant item with a named review and a secure single-item spell button. Recheck exact stack identity, locks, cursor, combat and Keep changes; confirm history only after successful casting and matching item loss.
 - Add Next loot on the incoming-item card, independent of Next drop, with separate counts and stable selection during loot rescans.
 - Ordinary Make room Drop now uses the single-stack drop-and-loot flow. Routine confirmations default off and remain optional in settings; explicit kept-item overrides always confirm.
 - Shift-click Drop stack in Make room to discard the displayed unkept stack without confirmation.

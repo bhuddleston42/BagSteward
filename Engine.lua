@@ -14,6 +14,12 @@ BS.colors = {AH = "ff77bbff", Vendor = "ffffcc66", DE = "ffc68cff",
     Keep = "ff88dd88", Bank = "ffc7a3ff", Review = "ffbbbbbb"}
 BS.marks = {AH = "A", Vendor = "V", DE = "D", Keep = "K", Bank = "B", Review = "?"}
 
+function BS.IsDisenchantGear(item)
+    return (item.classID==2 or item.classID==4) and type(item.quality)=="number" and
+        item.quality>=2 and item.quality<=4 and type(item.equipLoc)=="string" and
+        item.equipLoc~="" and item.equipLoc~="INVTYPE_BAG"
+end
+
 -- Reusable profession-tool item IDs, checked against the installed Forever
 -- 1.60.1 tool data. Raw rods, vials and other consumed materials are not tools.
 local professionTools = {

@@ -115,7 +115,7 @@ BS.RegisterEvaluator("legacy", {
         local row = BS.Evaluate(item, BS.GetQuote(item), ctx, cfg)
         row.provider, row.providerLabel = "legacy", "Bag Steward appraisal"
         row.letter = row.verdict == "Keep" and "K" or row.verdict == "AH" and "A" or
-            row.verdict == "Vendor" and "V" or nil
+            row.verdict == "Vendor" and "V" or row.verdict == "DE" and "D" or nil
         return row
     end,
 })
@@ -203,7 +203,10 @@ function BS.EvaluateUsingProvider(item, ctx, cfg, facts)
         end
         row.reason="You chose Stop keeping."..(previous and (" Previous advice: "..previous) or "")
     end
-    if BS.ActiveEvaluator()=="practical" then BS.ApplyAuctionThreshold(row,item,cfg) end
+    if BS.ActiveEvaluator()=="practical" then
+        BS.ApplyAuctionThreshold(row,item,cfg)
+        if BS.ApplyDisenchantDecision then BS.ApplyDisenchantDecision(row,item,ctx,cfg) end
+    end
     return row
 end
 
@@ -244,7 +247,7 @@ function BS.ProviderDetail(row)
         "Whole-stack value: " .. (row.unknown and "Unknown" or BS.Money(row.loss)) ..
         "\nPrice source: " .. (row.priceSource or "Unknown") ..
         "\nVendor return: " .. BS.Money(row.vendor) ..
-        "\n\nThe loot panel, K/V/A/B badge and Mail Steward use this same decision.\n" ..
+        "\n\nThe loot panel, K/V/A/B/D badge and Mail Steward use this same decision.\n" ..
         "An auction quote is an asking price, not a guaranteed sale."
 end
 
@@ -263,6 +266,10 @@ function BS.ConnectEvaluator()
         -- An explicit Bag Steward Keep must also be respected by Daylight's seller.
         bridge.IsKeep = function(facts)
             local id = facts and facts.itemId
+            -- D is kept for this character to disenchant, not vendor stock.
+            for _,row in ipairs(BS.rows or {}) do
+                if row.item.id==id and row.verdict=="DE" then return true end
+            end
             if BS.char and id and BS.char.releasedKeeps[id] then return false end
             if BS.char and id and BS.char.ignored[id] then return true end
             if BS.char and id and BS.char.banked[id] then return true end

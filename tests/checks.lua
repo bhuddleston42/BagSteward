@@ -6,7 +6,12 @@ local function make(name,parent)
     local f=setmetatable({name=name,parent=parent,shown=false,scripts={},events={},width=430,height=368,scale=1},Frame)
     frames[#frames+1]=f; if name then _G[name]=f end; return f
 end
-function CreateFrame(_,name,parent) return make(name,parent) end
+function CreateFrame(_,name,parent,template) local f=make(name,parent);f.template=template;return f end
+function Frame:SetAttribute(k,v) self.attributes=self.attributes or {};self.attributes[k]=v end
+function Frame:GetAttribute(k) return self.attributes and self.attributes[k] end
+function Frame:SetFrameRef(k,v) self.refs=self.refs or {};self.refs[k]=v end
+function Frame:GetFrameRef(k) return self.refs and self.refs[k] end
+function RegisterStateDriver(f,key,condition) f.stateDriver=condition end
 function Frame:SetScript(key,fn) self.scripts[key]=fn end
 function Frame:GetScript(key) return self.scripts[key] end
 function Frame:HookScript(key,fn) local old=self.scripts[key];self.scripts[key]=function(...) if old then old(...) end;fn(...) end end
@@ -56,6 +61,7 @@ for _,name in ipairs({"SetFrameStrata","SetClampedToScreen","SetBackdrop","SetBa
     Frame[name]=noop
 end
 function Frame:SetFrameLevel(level) self.level=level end
+function Frame:RegisterForClicks(...) self.clicks={...} end
 UIParent=make("UIParent");UIParent.width,UIParent.height=1920,1080
 UISpecialFrames,StaticPopupDialogs,SlashCmdList={},{},{}
 CANCEL="Cancel";STANDARD_TEXT_FONT="font"
@@ -544,4 +550,9 @@ BS.loot.nextLoot.scripts.OnClick();BS.loot.drop.scripts.OnClick();finishQuick()
 check(deletions==countBefore+1 and #lootCalls==1 and lootCalls[1]==2,"drop-and-loot follows the selected second incoming item rather than the first slot")
 local remaining=0;for slot=1,3 do if items[slot] then remaining=remaining+1 end end
 check(remaining==2,"selected-loot disposal does not chain into other carried stacks")
-print("Passed "..checks.." provider, KVA, loot-navigation, stable-target, binding, quick-drop and disposal-history checks.")
+assert(loadfile((arg[2] or source.."/tests").."/disenchant-cases.lua"))()(BS,{
+    check=check,itemData=itemData,items=items,facts=facts,
+    setCombat=function(v)combat=v end,setCursor=function(v)cursor=v end,
+    counts=function()return deletions+sales end,
+})
+print("Passed "..checks.." provider, badges, loot-navigation, stable-target, secure-disenchant and disposal-history checks.")

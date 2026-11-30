@@ -29,12 +29,12 @@ local function BagCount(id, guid)
     return total, found
 end
 
-function BS.BeginDisposal(item, selling)
+function BS.BeginDisposal(item, selling, action)
     if BS.pendingDisposal then BS.CancelDisposal("No confirmed bag change before the next action") end
     local row = BS.EvaluateUsingProvider(item, BS.context, BS.db)
     local entry = {id=item.id, link=item.link, name=item.name, icon=item.icon, count=item.count,
         guid=item.guid, before=BagCount(item.id), revision=BS.bagRevision,
-        action=selling and "Sold" or "Deleted", status="Requested", at=time(),
+        action=action or (selling and "Sold" or "Deleted"), status="Requested", at=time(),
         value=not row.unknown and row.loss or nil, source=row.priceSource or row.providerLabel}
     table.insert(BS.char.history, 1, entry)
     while #BS.char.history > 10 do table.remove(BS.char.history) end
@@ -54,6 +54,7 @@ end
 function BS.CheckDisposal()
     local entry = BS.pendingDisposal
     if not entry or BS.bagRevision <= entry.revision then return end
+    if entry.action=="Disenchanted" and not entry.spellSucceeded then return end
     if GetCursorInfo() ~= nil then entry.lootAfterDrop = nil; return end
     local total, guidFound = BagCount(entry.id, entry.guid)
     if entry.before - total == entry.count and not guidFound then
@@ -74,6 +75,7 @@ function BS.LootAppraisal(loot)
         loaded=data[1]~=nil, icon=loot.icon or data[10], vendor=data[11], quality=data[3], classID=data[12],
         subClassID=data[13], requiredLevel=data[5], bound=data[14]==1,
         noValue=data[11]==0, equipLoc=data[9], tool=BS.IsProfessionTool(loot.id,data[12],data[13])}
+    item.gear = BS.IsDisenchantGear(item)
     item.questUse = BS.GetQuestUse(item)
     item.quest = data[12]==12 or data[14]==4 or (item.questUse and item.questUse.blocked)
     return BS.EvaluateUsingProvider(item, BS.context, BS.db)
