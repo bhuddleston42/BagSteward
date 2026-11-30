@@ -1,5 +1,6 @@
 ## 0.4.4
 
+- Add Next loot on the incoming-item card, independent of Next drop, with separate counts and stable selection during loot rescans.
 - Ordinary Make room Drop now uses the single-stack drop-and-loot flow. Routine confirmations default off and remain optional in settings; explicit kept-item overrides always confirm.
 - Shift-click Drop stack in Make room to discard the displayed unkept stack without confirmation.
 - After a confirmed deletion, attempt to loot only the incoming item shown beside it. Without incoming loot, the shortcut only discards the displayed stack.

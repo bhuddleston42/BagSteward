@@ -5,6 +5,11 @@ local function Same(a, b)
         a.bag == b.bag and a.slot == b.slot and (not a.guid or a.guid == b.guid)
 end
 
+local function SameLoot(a, b)
+    return a and b and a.session == b.session and a.slot == b.slot and
+        a.id == b.id and a.link == b.link and a.quantity == b.quantity and a.sourceKey == b.sourceKey
+end
+
 local function BagCount(id, guid)
     local total, found = 0, false
     local last = NUM_BAG_SLOTS or 4
@@ -184,14 +189,21 @@ function BS.GuidanceCandidates(need)
     return rows
 end
 
-function BS.RefreshGuidance(nextCandidate)
+function BS.RefreshGuidance(nextCandidate, nextLoot)
     local f = BS.loot
     if not f or not BS.initialized then return end
     local needs, waiting = BS.ReadBlockedLoot()
     local automatic = BS.db.lootHelper and BS.lootOpen and not BS.guidanceDismissed and
         ((BS.free or 1)==0 or BS.inventoryFull) and (#needs>0 or waiting)
     if not BS.guidanceManual and not automatic then f:Hide(); return end
-    local need = needs[1]
+    local lootIndex = 1
+    if f.lootSession == BS.lootSession and f.need then
+        lootIndex = math.min(f.lootIndex or 1, math.max(1, #needs))
+        for n,loot in ipairs(needs) do if SameLoot(f.need,loot) then lootIndex=n; break end end
+    end
+    if nextLoot and #needs>0 then lootIndex = lootIndex % #needs + 1 end
+    local need = needs[lootIndex]
+    f.lootIndex, f.lootSession = lootIndex, BS.lootSession
     local candidates = BS.GuidanceCandidates(need)
     local index = 1
     for n,row in ipairs(candidates) do if Same(f.target,row.item) then index=n; break end end
@@ -214,7 +226,10 @@ function BS.RefreshGuidance(nextCandidate)
     f.drop:SetText(BS.db.confirmDrop and "Drop stack…" or "Drop stack")
     f.keep:SetEnabled(row~=nil)
     f.next:SetEnabled(#candidates>1)
-    f.next:SetText(#candidates>0 and ("Next (" .. index .. "/" .. #candidates .. ")") or "Next")
+    f.next:SetText(#candidates>0 and ("Next drop (" .. index .. "/" .. #candidates .. ")") or "Next drop")
+    f.nextLoot:SetShown(need~=nil)
+    f.nextLoot:SetEnabled(#needs>1)
+    f.nextLoot:SetText(#needs>0 and ("Next loot " .. lootIndex .. "/" .. #needs) or "Next loot")
     f.leave:SetEnabled(BS.lootOpen==true)
     local history = {}
     for n=1,math.min(3,#BS.char.history) do
@@ -241,6 +256,9 @@ function BS.CreateGuidance()
     f.subtitle=text(f,"GameFontDisableSmall",16,-61,428)
     f.carriedCard=ItemCard(f,"IN YOUR BAGS · DROP CANDIDATE",{1,.65,.35})
     f.incomingCard=ItemCard(f,"IN THE LOOT WINDOW",{.38,.76,.98})
+    f.nextLoot=button(f.incomingCard,"Next loot",118,0,0,function() BS.RefreshGuidance(false,true) end)
+    f.nextLoot:ClearAllPoints();f.nextLoot:SetPoint("TOPRIGHT",f.incomingCard,"TOPRIGHT",-8,-5)
+    f.incomingCard.heading:SetWidth(142)
     f.candidateOwner=f.carriedCard;f.incomingOwner=f.incomingCard
     f.candidate=f.carriedCard.name;f.incoming=f.incomingCard.name
     f.advicePanel=CreateFrame("Frame",nil,f,"BackdropTemplate")
@@ -259,7 +277,7 @@ function BS.CreateGuidance()
     f.keep = button(f,"Keep item",112,166,-246,function() if f.row then BS.SetIgnored(f.row,true) end end)
     if f.drop.GetFontString and f.drop:GetFontString() then f.drop:GetFontString():SetTextColor(1,.62,.42) end
     if f.keep.GetFontString and f.keep:GetFontString() then f.keep:GetFontString():SetTextColor(.45,.9,.62) end
-    f.next = button(f,"Next",126,284,-246,function() BS.RefreshGuidance(true) end)
+    f.next = button(f,"Next drop",126,284,-246,function() BS.RefreshGuidance(true) end)
     f.leave = button(f,"Leave loot",130,15,-276,function()
         BS.guidanceManual, BS.guidanceDismissed = false, true
         if CloseLoot and BS.lootOpen then CloseLoot() end

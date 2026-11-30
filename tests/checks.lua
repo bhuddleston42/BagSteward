@@ -494,4 +494,54 @@ function LootSlot(slot)lootCalls[#lootCalls+1]=slot;error("client rejected loot"
 finishQuick();finishQuick();LootSlot=normalLoot
 check(#lootCalls==1 and BS.char.history[1].status=="Deleted","native loot rejection is contained and is not retried or reported as successful loot")
 check(not BS.QuickDropShown(nil),"empty selection is harmless")
-print("Passed "..checks.." provider, KVA, loot-comparison, stable-target, binding, quick-drop and disposal-history checks.")
+local navLoot={}
+itemData[5]={name="Second loot",price=40,class=7,quality=1,usable=true}
+itemData[6]={name="Third loot",price=50,class=7,quality=1,usable=true}
+facts[5]={known=true,keep={tags={"vendor"},line="No current use"}}
+facts[6]={known=true,keep={tags={"vendor"},line="No current use"}}
+function GetNumLootItems()return #navLoot end
+function GetLootSlotLink(slot)return navLoot[slot] and navLoot[slot].link end
+function GetLootSlotInfo(slot)
+    local loot=navLoot[slot]
+    if loot then return 133784,data(loot.link).name,loot.quantity,nil,nil,false end
+end
+function GetLootSourceInfo(slot)return "navigation-corpse-"..slot,1 end
+local function resetNavigation()
+    navLoot={{link="item:4",quantity=1},{link="item:5",quantity=1},{link="item:6",quantity=1}}
+    return resetQuick(true)
+end
+countBefore=resetNavigation()
+check(BS.loot.need.id==4 and BS.loot.nextLoot.text=="Next loot 1/3" and BS.loot.nextLoot.enabled,"incoming loot has a separate Next control and count")
+check(BS.loot.nextLoot.parent==BS.loot.incomingCard and BS.loot.nextLoot.point[1]=="TOPRIGHT","Next loot is attached to its incoming item card")
+local firstDrop=BS.loot.target.id
+BS.loot.nextLoot.scripts.OnClick()
+check(BS.loot.need.id==5 and BS.loot.nextLoot.text=="Next loot 2/3" and BS.loot.target.id==firstDrop,"Next loot changes incoming item independently of the compatible carried candidate")
+BS.Scan()
+check(BS.loot.need.id==5 and BS.loot.incomingCard.row.item.id==5,"rescans preserve the selected incoming item and update its actual comparison")
+BS.loot.next.scripts.OnClick()
+check(BS.loot.need.id==5 and BS.loot.target.id~=firstDrop and BS.loot.next.text:find("Next drop",1,true),"Next drop changes carried candidate without changing selected loot")
+BS.loot.nextLoot.scripts.OnClick();BS.loot.nextLoot.scripts.OnClick()
+check(BS.loot.need.id==4 and BS.loot.nextLoot.text=="Next loot 1/3","Next loot wraps across the full blocked-loot list")
+check(deletions==countBefore and #lootCalls==0,"both Next controls and rescans are review-only")
+local normalHelps=BS.LootDropHelps
+BS.LootDropHelps=function(item,loot)return normalHelps(item,loot) and (loot.id~=5 or item.id==2)end
+BS.loot.nextLoot.scripts.OnClick()
+check(BS.loot.need.id==5 and BS.loot.target.id==2,"incoming selection rebuilds compatible drop candidates")
+BS.LootDropHelps=normalHelps
+navLoot[2].quantity=2;BS.Scan()
+check(BS.loot.need.id==5 and BS.loot.need.quantity==2,"changed incoming counts are refreshed before a disposal is requested")
+table.remove(navLoot,2);BS.Scan()
+check(BS.loot.need.id==6 and BS.loot.nextLoot.text=="Next loot 2/2","removed selected loot advances to the next available incoming item")
+BS.events.scripts.OnEvent(BS.events,"LOOT_CLOSED")
+BS.events.scripts.OnEvent(BS.events,"LOOT_OPENED");BS.Scan()
+check(BS.loot.need.id==4 and BS.loot.nextLoot.text=="Next loot 1/2","a new loot visit resets selection instead of inheriting an old index")
+navLoot={navLoot[1]};BS.Scan()
+check(not BS.loot.nextLoot.enabled and BS.loot.nextLoot.text=="Next loot 1/1","one blocked item leaves a clear disabled Next loot control")
+BS.lootOpen=false;BS.guidanceManual=true;BS.Scan()
+check(not BS.loot.nextLoot.shown and not BS.loot.need,"manual review without incoming loot hides the Next loot control")
+countBefore=resetNavigation();BS.db.confirmDrop=false
+BS.loot.nextLoot.scripts.OnClick();BS.loot.drop.scripts.OnClick();finishQuick()
+check(deletions==countBefore+1 and #lootCalls==1 and lootCalls[1]==2,"drop-and-loot follows the selected second incoming item rather than the first slot")
+local remaining=0;for slot=1,3 do if items[slot] then remaining=remaining+1 end end
+check(remaining==2,"selected-loot disposal does not chain into other carried stacks")
+print("Passed "..checks.." provider, KVA, loot-navigation, stable-target, binding, quick-drop and disposal-history checks.")
