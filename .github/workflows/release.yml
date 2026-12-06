@@ -35,16 +35,16 @@ jobs:
           fetch-depth: 0
       - name: Package preview
         if: github.ref_type != 'tag'
-        uses: BigWigsMods/packager@v2.5.1
+        uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0
         with:
           args: -d -p 0
       - name: Publish tagged GitHub release
         if: github.ref_type == 'tag'
-        uses: BigWigsMods/packager@v2.5.1
+        uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0
         with:
           args: -p 0
         env:
-          GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/upload-artifact@v4
         with:
           name: BagSteward-package
