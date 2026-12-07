@@ -31,6 +31,14 @@ Selling and dropping require your input. Auction quotes are estimates, not guara
 
 [Source and full guide](https://github.com/bhuddleston42/BagSteward) · [Report an issue](https://github.com/bhuddleston42/BagSteward/issues)
 
+## Put it on your bar
+
+A broker is a small icon or live readout from an addon. Choose **BagSteward** to see the next bag candidate and its stack value.
+
+- **Ellesmere UI** — In Data Bars, add a **Broker Plugin** block and choose the source.
+- **Daylight** — Pick the broker for a **Data Texts** slot in the Info Panel.
+- **Standalone bars** — Try the new [Broker Warden](https://github.com/bhuddleston42/BrokerWarden), Titan Panel or Bazooka. One display is enough.
+
 ## Publishing
 
 Push a stable annotated version tag matching the TOC, such as `v0.4.0`, to publish. GitHub Actions validates the source and packages a GitHub release; the connected CurseForge native packager handles the CurseForge Release file through its push webhook. No CurseForge publishing token belongs in this repository or its Actions secrets.
@@ -102,7 +110,7 @@ Enable **Bag Steward** in the character's AddOns list and log in. A newly instal
 - **/bstew restore 12345** — remove a manual ignore by item ID.
 - Key Bindings → Bag Steward provides review and settings bindings. No bindings are assigned automatically.
 
-A standard **LibDBIcon minimap button** wraps the same LDB entry and is shown by default. Drag it to move it; position is saved per character. Hide it with **Show minimap button** in settings. It works alongside Bazooka and minimap-button collectors. In Bazooka, enable **BagSteward** and its text if it does not appear automatically.
+A standard **LibDBIcon minimap button** wraps the same LDB entry and is shown by default. Drag it to move it; position is saved per character. Hide it with **Show minimap button** in settings.
 
 ## Broker controls
 
@@ -233,4 +241,3 @@ Original Bag Steward files are provided under the MIT license in LICENSE.txt. Em
 - LibDBIcon-1.0: Funkeh, nebula169 and contributors; embedded unmodified, Ace3 Style BSD license. https://www.wowace.com/projects/libdbicon-1-0
 
 No addon-specific code is copied from KeepOrToss or DropTheCheapestThing. Standard libraries were copied unmodified from installed distributions. Integrations use the public TSM, Auctionator, Baganator and QuestieDB APIs, plus native quest data and a read-only RXP guide adapter. No quest database or guide content is redistributed.
-
