@@ -2,6 +2,8 @@
 
 A calmer way to answer “what can leave my bags?” in **WoW Forever**. Review one shared decision for each carried stack: **K — Keep**, **V — Vendor**, **A — Auction**, or **B — keep in Bank / bank alt**.
 
+![Stack recommendations and values in the Daylight bag review](https://media.forgecdn.net/attachments/2352/727/bag-review-png.png)
+
 ## Context matters
 
 The Practical evaluator uses ItemTree facts with your current quests, professions, available supplies, and storage needs. Your only usable food is useful even when it is a tier below you. Surplus supplies and useful future quest, recipe, or Faire items can belong in the bank. Completed quest leftovers lose obsolete quest protection when completion data confirms it. A separate reserve keeps a whole stack your current hunter pet can eat, even when it is a low-tier or buff food for your character. Working food-buff stock stays carried too, using ItemTree’s class suitability and comparisons with usable buffs already in your bags.
@@ -31,7 +33,7 @@ Selling and dropping require your input. Auction quotes are estimates, not guara
 
 [Source and full guide](https://github.com/bhuddleston42/BagSteward) · [Report an issue](https://github.com/bhuddleston42/BagSteward/issues)
 
-## Put it on your bar
+## What's a broker?
 
 A broker is a small icon or live readout from an addon. Choose **BagSteward** to see the next bag candidate and its stack value.
 
@@ -241,3 +243,7 @@ Original Bag Steward files are provided under the MIT license in LICENSE.txt. Em
 - LibDBIcon-1.0: Funkeh, nebula169 and contributors; embedded unmodified, Ace3 Style BSD license. https://www.wowace.com/projects/libdbicon-1-0
 
 No addon-specific code is copied from KeepOrToss or DropTheCheapestThing. Standard libraries were copied unmodified from installed distributions. Integrations use the public TSM, Auctionator, Baganator and QuestieDB APIs, plus native quest data and a read-only RXP guide adapter. No quest database or guide content is redistributed.
+
+## Other addons worth trying
+
+Addons are a personal choice. If Bag Steward isn't for you, take a look at Kemayo's excellent [DropTheCheapestThing](https://www.curseforge.com/wow/addons/dropthecheapestthing). It was my go-to for many years.
