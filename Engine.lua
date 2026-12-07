@@ -1,6 +1,6 @@
 local _, BS = ...
 _G.BagSteward = BS
-BS.VERSION = "0.4.4"
+BS.VERSION = "0.4.8"
 BS.defaults = {
     evaluator = "practical", autoVendor = true, autoAH = true, lootHelper = true, bagMarks = true,
     makeRoomHotkey = false, pauseRXPDiscard = false,
@@ -11,8 +11,12 @@ BS.defaults = {
     deRealization = 0.85, depositFloor = 100, maxAge = 3,
 }
 BS.colors = {AH = "ff77bbff", Vendor = "ffffcc66", DE = "ffc68cff",
-    Keep = "ff88dd88", Bank = "ffc7a3ff", Review = "ffbbbbbb"}
-BS.marks = {AH = "A", Vendor = "V", DE = "D", Keep = "K", Bank = "B", Review = "?"}
+    Keep = "ff88dd88", Bank = "ffc7a3ff", Review = "ffbbbbbb", Obsolete = "ffff8059", Discard = "ffff8059"}
+BS.marks = {AH = "A", Vendor = "V", DE = "D", Keep = "K", Bank = "B", Review = "?", Discard = "X"}
+BS.colors["Send to alt"],BS.marks["Send to alt"]="ff95e6e0","M"
+function BS.BadgeSymbol(letter)
+    return letter=="M" and "|TInterface\\MailFrame\\Mail-Icon:12:12|t" or letter
+end
 
 function BS.IsDisenchantGear(item)
     return (item.classID==2 or item.classID==4) and type(item.quality)=="number" and
@@ -41,7 +45,7 @@ function BS.IsQuestKept(item, cfg, released)
 end
 
 function BS.IsKept(row)
-    return row and (row.verdict=="Keep" or row.verdict=="Bank")
+    return row and (row.verdict=="Keep" or row.verdict=="Bank" or row.verdict=="Send to alt")
 end
 function BS.IsProtected(row)
     return row and (row.questKeep or row.protectedTool or row.protectedByProvider or row.bankKeep)
@@ -65,6 +69,10 @@ end
 
 function BS.Color(text, verdict)
     return "|c" .. (BS.colors[verdict] or BS.colors.Review) .. text .. "|r"
+end
+
+function BS.BadgeText(row)
+    return BS.Color(BS.BadgeSymbol(row.letter or BS.marks[row.verdict]),row.obsoleteQuest and "Obsolete" or row.verdict)
 end
 
 -- Pure valuation: unit quotes in copper, returned amounts for this whole stack.

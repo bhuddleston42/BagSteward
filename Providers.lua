@@ -165,6 +165,7 @@ BS.RegisterEvaluator("practical", {
 })
 
 function BS.EvaluateUsingProvider(item, ctx, cfg, facts)
+    item.obsoleteQuest=nil
     facts = facts or BS.ItemTreeFacts(item)
     if item.quest and BS.QuestIsRetired and BS.QuestIsRetired(item, facts) then
         item.quest, item.retiredQuest = false, true
@@ -187,10 +188,10 @@ function BS.EvaluateUsingProvider(item, ctx, cfg, facts)
     end
     if BS.ApplyBankDecision then BS.ApplyBankDecision(row,item,ctx) end
     -- The user's explicit release is final, including quest/tool/supply/bank keeps.
-    if ctx.releasedKeeps and ctx.releasedKeeps[item.id] then
+    if ctx.releasedKeeps and ctx.releasedKeeps[item.id] and not row.altMailExcluded then
         local previous=row.reason
         row.ignored,row.questKeep,row.protectedTool,row.protectedByProvider,row.supplyReserve=nil,nil,nil,nil,nil
-        row.bankKeep=nil
+        row.bankKeep,row.altBagUpgrade,row.altEquipmentUpgrade=nil,nil,nil
         row.userReleased=true
         row.verdict,row.letter="Review",nil
         local keep,price=row.facts and row.facts.keep,row.facts and row.facts.price
@@ -207,10 +208,13 @@ function BS.EvaluateUsingProvider(item, ctx, cfg, facts)
         BS.ApplyAuctionThreshold(row,item,cfg)
         if BS.ApplyDisenchantDecision then BS.ApplyDisenchantDecision(row,item,ctx,cfg) end
     end
+    row.questClutter=BS.QuestClutter and BS.QuestClutter(item,facts,ctx)
+    if BS.ApplyObsoleteQuestDecision then BS.ApplyObsoleteQuestDecision(row,item,ctx) end
     return row
 end
 
-function BS.BadgeLetter(facts, info, bag, slot)
+-- Older Steward Badges releases have a fixed color table and only understand K here.
+function BS.BadgeLetter(facts, info, bag, slot, supportsMailBadge)
     local id = info and info.itemID
     if not id then return nil end
     -- Native quest/tool protections and manual keeps use this same final answer.
@@ -222,6 +226,7 @@ function BS.BadgeLetter(facts, info, bag, slot)
             if row.item.id == id and (not info.hyperlink or row.item.link == info.hyperlink) and
                 (not info.stackCount or row.item.count == info.stackCount) then
                 if row.verdict=="Bank" then return "B" end
+                if BS.AltUpgrade(row) then return exact and supportsMailBadge and "M" or "K" end
                 if BS.IsProtected(row) or row.ignored then return "K" end
                 if BS.ActiveEvaluator() ~= "itemtree" then return row.letter end
             end
@@ -237,6 +242,7 @@ function BS.BadgeLetter(facts, info, bag, slot)
     item.quest = data[12]==12 or data[14]==4 or info.isQuestItem or (item.questUse and item.questUse.blocked)
     item.tool = BS.IsProfessionTool(id,data[12],data[13])
     local row = BS.EvaluateUsingProvider(item, BS.context or {}, BS.db or BS.defaults, facts)
+    if BS.AltUpgrade(row) and not supportsMailBadge then return "K" end
     return row.letter
 end
 
@@ -248,7 +254,8 @@ function BS.ProviderDetail(row)
         "\nPrice source: " .. (row.priceSource or "Unknown") ..
         "\nVendor return: " .. BS.Money(row.vendor) ..
         "\n\nThe loot panel, K/V/A/B/D badge and Mail Steward use this same decision.\n" ..
-        "An auction quote is an asking price, not a guaranteed sale."
+        "An auction quote is an asking price, not a guaranteed sale." ..
+        (BS.QuestClutterDetail and BS.QuestClutterDetail(row) or "")
 end
 
 function BS.ConnectEvaluator()
@@ -268,13 +275,13 @@ function BS.ConnectEvaluator()
             local id = facts and facts.itemId
             -- D is kept for this character to disenchant, not vendor stock.
             for _,row in ipairs(BS.rows or {}) do
-                if row.item.id==id and row.verdict=="DE" then return true end
+                if row.item.id==id and (row.verdict=="DE" or row.altMailExcluded) then return true end
             end
             if BS.char and id and BS.char.releasedKeeps[id] then return false end
             if BS.char and id and BS.char.ignored[id] then return true end
             if BS.char and id and BS.char.banked[id] then return true end
             for _,row in ipairs(BS.rows or {}) do
-                if row.item.id==id and (row.bankKeep or row.supplyReserve) then return true end
+                if row.item.id==id and (row.bankKeep or row.supplyReserve or BS.AltUpgrade(row)) then return true end
             end
             return BS.originalItemTreeIsKeep(facts)
         end

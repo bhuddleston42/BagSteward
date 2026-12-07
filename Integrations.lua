@@ -29,7 +29,7 @@ function BS.RegisterBaganator()
             if not row or row.item.id ~= details.itemID or
                 (details.itemLink and row.item.link ~= details.itemLink) or
                 (details.guid and row.item.guid and details.guid ~= row.item.guid) then return false end
-            frame.label:SetText(BS.Color(row.letter or BS.marks[row.verdict], row.verdict))
+            frame.label:SetText(BS.BadgeText(row))
             return true
         end,
         function(parent)
@@ -71,9 +71,10 @@ function BS.RegisterIntegrations()
                     local row = BS.ranked[n]
                     t:AddDoubleLine(n .. ". " .. row.item.name .. " x" .. row.count,
                         (row.unknown and "Uncertain" or BS.Money(row.loss)) .. "  " ..
-                        BS.Color(BS.marks[row.verdict], row.verdict))
+                        BS.BadgeText(row))
                 end
-                t:AddLine("The loot panel and K/V/A badges use this evaluator.", 0.8,0.8,0.8)
+                t:AddLine("K keep · B bank · V vendor · A auction · D disenchant · X obsolete quest item", 0.8,0.8,0.8)
+                t:AddLine(BS.BadgeSymbol("M").." Send to alt", 0.8,0.8,0.8)
                 t:AddLine("Excluded: kept items" .. (BS.db.ignoreTools and " and profession tools." or "."), 0.8,0.8,0.8)
                 t:AddLine("Unknowns sort last. Drag the minimap button to move it.", 0.8,0.8,0.8)
                 t:AddLine("Ctrl+D or left click: Make room | Shift-left: confirmed drop", 0.6,1,0.6)

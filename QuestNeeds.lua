@@ -55,7 +55,9 @@ function BS.RebuildQuestNeeds()
     local map = {byID={},byName={},future={byID={},byName={}}}
     local lib, active = Library(), {}
     local log = C_QuestLog or {}
-    local n = Safe(log.GetNumQuestLogEntries) or Safe(GetNumQuestLogEntries) or 0
+    local n = Safe(log.GetNumQuestLogEntries) or Safe(GetNumQuestLogEntries)
+    map.logKnown=type(n)=="number" and n>=0
+    n=map.logKnown and n or 0
     for index=1,n do
         local info = Safe(log.GetInfo,index)
         if not info and GetQuestLogTitle then
@@ -63,6 +65,7 @@ function BS.RebuildQuestNeeds()
             info = {questID=id,title=title,isHeader=header}
         end
         local id = info and not info.isHeader and info.questID
+        if not info or (not info.isHeader and (type(id)~="number" or id<=0)) then map.logKnown=false end
         if type(id)=="number" and id > 0 then
             active[id]=true
             local title = info.title or DB(lib,id,"name") or ("Quest "..id)
@@ -193,10 +196,13 @@ function BS.QuestIsRetired(item, facts)
     for _, list in ipairs({quests.needs or {}, quests.starts or {}}) do
         for _, id in ipairs(list) do if active[id] or not Done(id) then return false end end
     end
-    if item.questID and Done(item.questID) then return true end
     local finished = facts and facts.keep and facts.keep.finished
+    if finished then
+        if #(finished.abandoned or {})>0 or #(finished.below or {})>0 then return false end
+        for _, id in ipairs(finished.complete or {}) do if active[id] or not Done(id) then return false end end
+    end
+    if item.questID and Done(item.questID) then return true end
     if finished and type(finished.complete)=="table" and #finished.complete>0 then
-        for _, id in ipairs(finished.complete) do if active[id] then return false end end
         return true
     end
     if quests.stale then
@@ -223,6 +229,134 @@ function BS.GetQuestUse(item)
         text=BS.QuestAmount(required).." reserved for "..quests[1].title..
             (#quests>1 and (" and "..(#quests-1).." other quest(s)") or "")}
 end
+
+-- Review evidence, not a disposal decision. Missing from the log alone never
+-- proves an item is obsolete, and this does not release any Keep protection.
+-- ItemTree's public finished facts already check other uses and quest chains.
+local rewardTurnIns = {[748]=59} -- Stormwind Armor Marker / Cloth and Leather Armor.
+function BS.QuestClutter(item, facts, ctx)
+    local map=BS.questNeeds
+    if not item.loaded or not map or map.logKnown~=true then return end
+    local lib=Library()
+    local level=ctx and ctx.level or UnitLevel("player")
+    local voucher=rewardTurnIns[item.id]
+    local quests=facts and facts.quests or {}
+    local finished=facts and facts.known~=false and facts.keep and facts.keep.finished
+    if not voucher and type(finished)~="table" and not item.questID and
+        not ((item.quest or item.retiredQuest) and (#(quests.needs or {})>0 or #(quests.starts or {})>0)) then return end
+    local oldVoucher=voucher and type(level)=="number" and tonumber(DB(lib,voucher,"questLevel"))
+    oldVoucher=oldVoucher and oldVoucher>0 and level>=oldVoucher+10
+    -- An actively reserved item is useful even if another associated quest ended.
+    if item.questUse then
+        if not oldVoucher or type(item.questUse.quests)~="table" or #item.questUse.quests==0 then return end
+        for _,use in ipairs(item.questUse.quests) do
+            if use.id~=voucher or not map.active[voucher] then return end
+        end
+    end
+    if BS.FutureQuestReason and BS.FutureQuestReason(item,facts,ctx or {}) then return end
+    local evidence,ids={},{}
+    local labels={complete="Completed quest",abandoned="Abandoned quest",below="Outlevelled quest"}
+    for _,kind in ipairs({"complete","abandoned","below"}) do
+        for _,id in ipairs(type(finished)=="table" and type(finished[kind])=="table" and finished[kind] or {}) do
+            if type(id)=="number" and id>0 then evidence[id]=kind;ids[id]=true end
+        end
+    end
+    for _,list in ipairs({quests.needs or {},quests.starts or {}}) do
+        for _,id in ipairs(list) do
+            if type(id)=="number" and id>0 then
+                if not (id==voucher and oldVoucher) then
+                    if map.active[id] or not Done(id) then return end
+                    evidence[id]="complete"
+                end
+                ids[id]=true
+            end
+        end
+    end
+    if voucher then ids[voucher]=true end
+    if type(item.questID)=="number" and item.questID>0 then
+        ids[item.questID]=true
+        if Done(item.questID) then evidence[item.questID]="complete" end
+    end
+    local entries={}
+    for id in pairs(ids) do
+        if map.active[id] and not (id==voucher and oldVoucher) then return end
+        local kind=evidence[id]
+        if id==voucher and not kind then
+            if Done(id) then kind="complete"
+            elseif oldVoucher then kind="reward" end
+        end
+        if kind then
+            local title=finished and finished.titles and finished.titles[id] or DB(lib,id,"name") or ("Quest "..id)
+            local qlevel=tonumber(DB(lib,id,"questLevel"))
+            entries[#entries+1]={id=id,title=title,kind=kind,level=qlevel,active=map.active[id]==true}
+        end
+    end
+    if #entries==0 then return end
+    table.sort(entries,function(a,b)return a.id<b.id end)
+    local first=entries[1]
+    local summary=(labels[first.kind] or "Old reward turn-in")..": "..first.title
+    if first.level and first.level>0 then summary=summary.." (level "..first.level..")" end
+    local lines={summary.."."}
+    for n=2,#entries do
+        local e=entries[n];lines[#lines+1]=(labels[e.kind] or "Old reward turn-in")..": "..e.title.."."
+    end
+    if first.kind=="reward" then
+        lines[#lines+1]="You are level "..level..". The quest is still available for review; outlevelling its armour does not remove its other rewards."
+        if first.active then lines[#lines+1]="Still in your quest log: quest protection remains in effect." end
+        for _,rep in ipairs(DB(lib,first.id,"reputationReward") or {}) do
+            if type(rep)=="table" and type(rep[1])=="number" and type(rep[2])=="number" and rep[2]>0 then
+                lines[#lines+1]="Database reputation reward: "..rep[2].." with "..(rep[1]==72 and "Stormwind" or ("faction "..rep[1])).."."
+            end
+        end
+    else
+        lines[#lines+1]="Review the item before removing it; an abandoned or low-level quest may still be worth returning to."
+    end
+    return {quests=entries,summary=summary,text=table.concat(lines,"\n")}
+end
+
+function BS.QuestClutterDetail(row)
+    local info=row and row.questClutter
+    if not info then return "" end
+    if row.obsoleteQuest then
+        return "\n\nOBSOLETE QUEST ITEM — X\n"..info.summary..
+            "\nAll known quest uses are completed, with no remaining known use.\n"..row.reason
+    end
+    return "\n\nQUEST LEFTOVERS — REVIEW\n"..info.text..
+        "\nCurrent "..(row.verdict or "Review").." advice and your Keep/Bank choices remain in effect."
+end
+
+-- Only completed, quest-only bound items can cross from review into normal
+-- recommendations. Abandonment and low-level rewards still carry caveats.
+function BS.ApplyObsoleteQuestDecision(row,item,ctx)
+    if BS.ActiveEvaluator()~="practical" or not row.questClutter or not item.loaded or
+        item.classID~=12 or item.bound~=true or item.questUse or item.tool then return end
+    if (ctx.ignored and ctx.ignored[item.id]) or (ctx.banked and ctx.banked[item.id]) or
+        row.ignored or row.bankKeep or row.protectedTool or row.supplyReserve then return end
+    local facts=row.facts
+    local keep=facts and facts.keep
+    local finished=keep and keep.finished
+    local uses=facts and facts.uses
+    if not facts or facts.known~=true or not keep or keep.off or keep.always or keep.marked or keep.byUse or
+        keep.camp or keep.toy or keep.legendary or keep.valuable or not uses or uses.current~=0 or
+        not finished or type(finished.complete)~="table" or #finished.complete==0 or
+        #(finished.abandoned or {})>0 or #(finished.below or {})>0 then return end
+    if (keep.action and keep.action.now) or (keep.gear and keep.gear.upgrade) or
+        (keep.bag and keep.bag.keep) or (keep.stock and keep.stock.every) then return end
+    for _,entry in ipairs(row.questClutter.quests) do
+        if entry.kind~="complete" or entry.active or not Done(entry.id) then return end
+    end
+    for _,id in ipairs(finished.complete) do if not Done(id) then return end end
+    if type(item.vendor)~="number" or item.vendor<0 or (item.noValue and item.vendor>0) then return end
+    local value=item.vendor*(item.count or 1)
+    row.questKeep,row.protectedByProvider=nil,nil
+    item.quest,item.retiredQuest,item.obsoleteQuest=false,true,true
+    row.obsoleteQuest,row.letter=true,"X"
+    row.verdict=value>0 and "Vendor" or "Discard"
+    row.vendor,row.loss,row.unknown,row.priceSource=value,value,false,"Vendor"
+    row.reason="Obsolete quest item: "..row.questClutter.summary..". "..
+        (value>0 and "Sell this stack to a vendor." or "No vendor value; this stack can make room.")
+end
+
 function BS.WatchQuestGuide()
     if not BS.questCallbacks and Questie and Questie.API then
         Safe(Questie.API.RegisterOnReady,function() BS.QueueScan() end)

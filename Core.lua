@@ -302,7 +302,8 @@ function BS.QuickItemClick(row,button)
         BS.Print("That item is not in your bags.");return true
     end
     if button=="RightButton" and IsControlKeyDown() then
-        if row then BS.SetIgnored(row,not BS.IsKept(row)) end
+        if row and row.altMailExcluded then BS.SetAltBagExcluded(row,false)
+        elseif row then BS.SetIgnored(row,not BS.IsKept(row)) end
         return true
     elseif button=="LeftButton" and IsShiftKeyDown() then
         BS.RequestAction(row,false);return true
@@ -334,6 +335,9 @@ function BS.ValidateTarget(target, selling, providerOverride, reviewOnly)
     context.level = UnitLevel("player")
     BS.BuildSupplyContext(BS.ReadCarriedItems(),context)
     local current = BS.EvaluateUsingProvider(item, context, BS.db)
+    if target.obsoleteQuest and not current.obsoleteQuest then
+        return nil,"That item's obsolete-quest advice changed. Refresh and review it again."
+    end
     if BS.IsKept(current) then
         local reviewed=type(providerOverride)=="table" and providerOverride.allowKeep==true
         if not (reviewed or (providerOverride==true and reviewOnly)) then
@@ -525,6 +529,8 @@ SlashCmdList.BAGSTEWARD = function(input)
     local cmd, arg = input:match("^(%S*)%s*(.-)%s*$")
     cmd = (cmd or ""):lower()
     if cmd == "options" then BS.OpenOptions()
+    elseif cmd == "quests" or cmd == "leftovers" then BS.OpenReview("manual",false); BS.SetReviewFilter("Quest leftovers")
+    elseif cmd == "mail" then BS.OpenReview("manual",false); BS.SetReviewFilter("Send to alt")
     elseif cmd == "refresh" then BS.ClearPrices(); BS.Scan(); BS.Print("Prices and bags refreshed.")
     elseif cmd == "restore" then
         local id = tonumber(arg)
@@ -536,5 +542,63 @@ SlashCmdList.BAGSTEWARD = function(input)
             #BS.rows, BS.free or 0, BS.total or 0, Auctionator and "available" or "absent",
             TSM_API and "available" or "absent") .. " " .. (BS.questStatus or "Quest sources not scanned."))
     elseif cmd == "" then BS.ToggleReview()
-    else BS.Print("/bstew, options, refresh, status, restore <itemID>, resetposition. Keep filter lists ignores.") end
+    else BS.Print("/bstew, mail, quests, options, refresh, status, restore <itemID>, resetposition. Keep filter lists ignores.") end
 end
+
+-- BEGIN STEWARD SHORT COMMANDS 20261203
+do
+    local specs = {{target="BAGSTEWARD",aliases={"/bs","/bst"},label="Bag Steward",fallback="/bstew"}}
+    local function occupied(alias)
+        local upper=alias:upper()
+        for _,name in ipairs({"hash_SlashCmdList","hash_EmoteTokenList","hash_ChatTypeInfoList"}) do
+            local cache=_G[name]
+            if type(cache)=="table" and cache[upper]~=nil then return true end
+        end
+        -- Pending addon aliases and native secure/emote aliases may not yet
+        -- have been imported into the client's dispatch caches.
+        for name,value in pairs(_G) do
+            if type(name)=="string" and (name:match("^SLASH_") or name:match("^EMOTE%d+_CMD%d+$"))
+                and type(value)=="string" and not (issecretvalue and issecretvalue(value))
+                and value:lower()==alias then return true end
+        end
+        return false
+    end
+    local done=false
+    local function register()
+        if done then return end
+        done=true
+        for _,spec in ipairs(specs) do
+            local handler=SlashCmdList[spec.target]
+            if type(handler)~="function" and type(hash_SlashCmdList)=="table" then
+                handler=hash_SlashCmdList[spec.fallback:upper()]
+            end
+            -- An intentionally inactive companion must stay inactive.
+            if type(handler)=="function" then
+                local key="STEWARD_SHORT_"..spec.target
+                local index,first=1,nil
+                for _,alias in ipairs(spec.aliases) do
+                    if not occupied(alias) then
+                        _G["SLASH_"..key..index]=alias
+                        first=first or alias;index=index+1
+                    end
+                end
+                if first then
+                    -- Globals precede the handler: native SlashCmdList may
+                    -- import aliases immediately through its metatable.
+                    SlashCmdList[key]=handler
+                    if spec.chosen then spec.chosen(first) end
+                elseif #spec.fallback>4 then
+                    print(spec.label..": short commands are in use; use "..spec.fallback..".")
+                end
+            end
+        end
+    end
+    local frame=CreateFrame("Frame")
+    frame:RegisterEvent("PLAYER_LOGIN")
+    frame:SetScript("OnEvent",function(self)
+        self:UnregisterEvent("PLAYER_LOGIN")
+        C_Timer.After(0,register)
+    end)
+    if IsLoggedIn and IsLoggedIn() then C_Timer.After(0,register) end
+end
+-- END STEWARD SHORT COMMANDS 20261203

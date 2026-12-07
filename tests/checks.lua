@@ -8,13 +8,26 @@ local function make(name,parent)
 end
 function CreateFrame(_,name,parent,template) local f=make(name,parent);f.template=template;return f end
 function Frame:SetAttribute(k,v) self.attributes=self.attributes or {};self.attributes[k]=v end
+function Frame:SetToplevel(on) self.toplevel=on end
+function Frame:SetFixedFrameLevel(on) self.fixedLevel=on end
+function Frame:UnregisterEvent(key) self.events[key]=nil end
 function Frame:GetAttribute(k) return self.attributes and self.attributes[k] end
 function Frame:SetFrameRef(k,v) self.refs=self.refs or {};self.refs[k]=v end
 function Frame:GetFrameRef(k) return self.refs and self.refs[k] end
 function RegisterStateDriver(f,key,condition) f.stateDriver=condition end
-function Frame:SetScript(key,fn) self.scripts[key]=fn end
+function Frame:SetScript(key,fn)
+    self.base=self.base or {};self.base[key]=fn
+    local hooks=self.hooks and self.hooks[key]
+    self.scripts[key]=hooks and function(...)
+        if fn then fn(...) end
+        for _,hook in ipairs(hooks) do hook(...) end
+    end or fn
+end
 function Frame:GetScript(key) return self.scripts[key] end
-function Frame:HookScript(key,fn) local old=self.scripts[key];self.scripts[key]=function(...) if old then old(...) end;fn(...) end end
+function Frame:HookScript(key,fn)
+    self.hooks=self.hooks or {};self.hooks[key]=self.hooks[key] or {}
+    table.insert(self.hooks[key],fn);self:SetScript(key,self.base and self.base[key])
+end
 function Frame:RegisterEvent(name) self.events[name]=true end
 function Frame:Show() if self.shown then return end;self.shown=true;if self.scripts.OnShow then self.scripts.OnShow(self) end end
 function Frame:Hide() if not self.shown then return end;self.shown=false;if self.scripts.OnHide then self.scripts.OnHide(self) end end
@@ -61,6 +74,8 @@ for _,name in ipairs({"SetFrameStrata","SetClampedToScreen","SetBackdrop","SetBa
     Frame[name]=noop
 end
 function Frame:SetFrameLevel(level) self.level=level end
+function Frame:SetBackdropColor(...) self.fill={...} end
+function Frame:SetTextColor(...) self.textColor={...} end
 function Frame:RegisterForClicks(...) self.clicks={...} end
 UIParent=make("UIParent");UIParent.width,UIParent.height=1920,1080
 UISpecialFrames,StaticPopupDialogs,SlashCmdList={},{},{}
@@ -197,23 +212,51 @@ check(not BS.loot:IsShown() and deletions==0,"repeated Ctrl+D closes guidance wi
 BS.Scan();check(not BS.loot:IsShown(),"a rescan does not reopen guidance dismissed with Ctrl+D")
 binding.owner.scripts.OnClick()
 check(BS.loot:IsShown() and deletions==0,"Ctrl+D reopens dismissed guidance without deleting")
-BS.loot.next.scripts.OnClick();check(deletions==0,"Next only changes the shown candidate")
+BS.loot.carriedCard.next.scripts.OnClick();check(deletions==0,"Next only changes the shown candidate")
 BS.loot:Hide()
 LootFrame=make("LootFrame");LootFrame:Show()
 for _,frame in ipairs(frames) do
     if frame.events.LOOT_OPENED then frame.scripts.OnEvent(frame,"LOOT_OPENED") end
 end
 BS.Scan()
-check(BS.loot:IsShown() and BS.loot.point[2]==LootFrame and BS.loot.point[3]=="BOTTOMLEFT","full-bag guidance attaches below the loot window")
+do
+    local f=BS.loot
+    check(f:IsShown() and f.point[2]==UIParent,"unresolved loot window has a screen anchor")
+    LootFrame:SetSize(260,300);LootFrame.left,LootFrame.top=830,690
+    BS.RefreshGuidance()
+    check(f.point[4]==1100 and f.point[5]>=0,"place to the right of centered loot")
+    LootFrame.left=1550;BS.RefreshGuidance()
+    check(f.point[4]+f:GetWidth()==1540,"switch to the left at the right edge")
+    LootFrame:SetScale(.75);LootFrame.left=40;BS.RefreshGuidance()
+    check(f.point[4]==235,"scaled loot bounds use the parent coordinate space")
+    LootFrame:SetScale(1)
+    local old=f.point
+    f.scripts.OnDragStart(f);BS.RefreshGuidance()
+    check(f.point==old,"refresh cannot interrupt dragging")
+    local review=BS.char.position
+    f.left,f.top=360,820;f.scripts.OnDragStop(f)
+    check(BS.char.lootPosition and BS.char.position==review,"drag saves only the helper position")
+    LootFrame.left=760;BS.RefreshGuidance(true)
+    check(math.abs(f.point[4]-360)<.01 and math.abs(f.point[5]+f:GetHeight()-820)<.01,"paging respects a manual position")
+    f:Hide();BS.OpenGuidance()
+    check(math.abs(f.point[4]-360)<.01,"reopening restores a drag")
+    local sw,sh=UIParent.width,UIParent.height
+    UIParent:SetSize(580,460);BS.RefreshGuidance()
+    check(f.point[4]>=0 and f.point[5]>=0 and (f.point[4]+f.width)*f.scale<=580.01 and (f.point[5]+f.height)*f.scale<=460.01,"clamp on smaller screens")
+    UIParent:SetSize(sw,sh);BS.char.lootPosition=nil
+    LootFrame.left,LootFrame.top=nil,nil;f.left,f.top=nil,nil;f.target=nil
+    BS.guidanceManual=false;BS.guidanceDismissed=false
+    BS.RefreshGuidance()
+end
 binding.owner.scripts.OnClick();BS.Scan()
 check(not BS.loot:IsShown() and deletions==0,"Ctrl+D dismisses attached loot guidance through subsequent scans")
 binding.owner.scripts.OnClick()
 check(BS.loot.need.id==4 and BS.loot.row.item.id==1,"panel compares blocked loot with the cheapest eligible whole stack")
 check(BS.loot.incomingCard:IsShown() and BS.loot.incomingCard.row.item.id==4 and BS.loot.incomingCard.icon.texture==133784,"loot comparison shows the real incoming item's icon and shared decision")
 check(BS.loot.carriedCard.count.text=="2" and BS.loot.incomingCard.count.text=="","cards distinguish whole-stack quantities")
-check(BS.loot.advice.text:find("higher quoted value",1,true),"better incoming loot receives an exchange explanation")
+check(BS.loot.advice.text:find("incoming stack is worth",1,true) and BS.loot.recommended=="drop","better incoming loot receives an exchange explanation")
 local incoming=BS.LootAppraisal(BS.loot.need);incoming.loss=2
-check(BS.GuidanceAdvice(row(1),incoming):find("Leave this loot",1,true),"lower-value incoming loot is left instead of replacing a better carried stack")
+check(select(4,BS.GuidanceAdvice(row(1),incoming))=="leave","lower-value incoming loot is left instead of replacing a better carried stack")
 incoming.unknown=true
 check(BS.GuidanceAdvice(row(1),incoming):find("unknown",1,true),"unknown prices do not produce a confident exchange recommendation")
 local old=BS.Copy(row(1).item)
@@ -517,36 +560,97 @@ local function resetNavigation()
     return resetQuick(true)
 end
 countBefore=resetNavigation()
-check(BS.loot.need.id==4 and BS.loot.nextLoot.text=="Next loot 1/3" and BS.loot.nextLoot.enabled,"incoming loot has a separate Next control and count")
-check(BS.loot.nextLoot.parent==BS.loot.incomingCard and BS.loot.nextLoot.point[1]=="TOPRIGHT","Next loot is attached to its incoming item card")
+check(BS.loot.need.id==4 and BS.loot.incomingCard.position.text=="1/3" and BS.loot.incomingCard.next.enabled,"incoming loot has a separate Next control and count")
+do
+    local loot,bag=BS.loot.incomingCard,BS.loot.carriedCard
+    for _,arrow in ipairs({loot.prev,loot.next}) do
+        check(arrow:IsShown() and arrow.fill[4]==1 and arrow.fill[3]>arrow.fill[2] and arrow.caption.textColor[3]==1,"both loot arrows are visibly highlighted before hover")
+    end
+    check(loot.position:IsShown() and loot.position.textColor[3]>loot.position.textColor[2],"multi-loot count uses the loot accent")
+    check(bag.prev.fill[4]==0 and bag.next.fill[4]==0,"bag paging stays quiet")
+end
+check(BS.loot.incomingCard.next.parent==BS.loot.incomingCard and BS.loot.incomingCard.next.point[1]=="TOPRIGHT" and BS.loot.carriedCard.next.parent==BS.loot.carriedCard and BS.loot.carriedCard.next.point[1]=="TOPRIGHT","both navigation controls stay on their own item cards")
 local firstDrop=BS.loot.target.id
-BS.loot.nextLoot.scripts.OnClick()
-check(BS.loot.need.id==5 and BS.loot.nextLoot.text=="Next loot 2/3" and BS.loot.target.id==firstDrop,"Next loot changes incoming item independently of the compatible carried candidate")
+BS.loot.incomingCard.prev.scripts.OnClick()
+check(BS.loot.need.id==6 and BS.loot.incomingCard.position.text=="3/3" and BS.loot.target.id==firstDrop,"previous loot wraps without changing the bag item")
+BS.loot.incomingCard.next.scripts.OnClick()
+BS.loot.carriedCard.prev.scripts.OnClick();BS.loot.carriedCard.next.scripts.OnClick()
+check(BS.loot.target.id==firstDrop and BS.loot.need.id==4 and #lootCalls==0 and deletions==countBefore,"both header pagers only navigate")
+check(BS.loot.drop.parent==BS.loot.carriedCard and BS.loot.leave.parent==BS.loot.incomingCard and BS.loot.keep.parent==BS.loot.carriedCard,"item decisions stay on their cards")
+BS.loot.incomingCard.next.scripts.OnClick()
+check(BS.loot.need.id==5 and BS.loot.incomingCard.position.text=="2/3" and BS.loot.target.id==firstDrop,"Next loot changes incoming item independently of the compatible carried candidate")
 BS.Scan()
 check(BS.loot.need.id==5 and BS.loot.incomingCard.row.item.id==5,"rescans preserve the selected incoming item and update its actual comparison")
-BS.loot.next.scripts.OnClick()
-check(BS.loot.need.id==5 and BS.loot.target.id~=firstDrop and BS.loot.next.text:find("Next drop",1,true),"Next drop changes carried candidate without changing selected loot")
-BS.loot.nextLoot.scripts.OnClick();BS.loot.nextLoot.scripts.OnClick()
-check(BS.loot.need.id==4 and BS.loot.nextLoot.text=="Next loot 1/3","Next loot wraps across the full blocked-loot list")
+BS.loot.carriedCard.next.scripts.OnClick()
+check(BS.loot.need.id==5 and BS.loot.target.id~=firstDrop and BS.loot.carriedCard.position:IsShown(),"Next drop changes carried candidate without changing selected loot")
+BS.loot.incomingCard.next.scripts.OnClick();BS.loot.incomingCard.next.scripts.OnClick()
+check(BS.loot.need.id==4 and BS.loot.incomingCard.position.text=="1/3","Next loot wraps across the full blocked-loot list")
 check(deletions==countBefore and #lootCalls==0,"both Next controls and rescans are review-only")
 local normalHelps=BS.LootDropHelps
 BS.LootDropHelps=function(item,loot)return normalHelps(item,loot) and (loot.id~=5 or item.id==2)end
-BS.loot.nextLoot.scripts.OnClick()
+BS.loot.incomingCard.next.scripts.OnClick()
 check(BS.loot.need.id==5 and BS.loot.target.id==2,"incoming selection rebuilds compatible drop candidates")
 BS.LootDropHelps=normalHelps
 navLoot[2].quantity=2;BS.Scan()
 check(BS.loot.need.id==5 and BS.loot.need.quantity==2,"changed incoming counts are refreshed before a disposal is requested")
 table.remove(navLoot,2);BS.Scan()
-check(BS.loot.need.id==6 and BS.loot.nextLoot.text=="Next loot 2/2","removed selected loot advances to the next available incoming item")
+check(BS.loot.need.id==6 and BS.loot.incomingCard.position.text=="2/2","removed selected loot advances to the next available incoming item")
 BS.events.scripts.OnEvent(BS.events,"LOOT_CLOSED")
 BS.events.scripts.OnEvent(BS.events,"LOOT_OPENED");BS.Scan()
-check(BS.loot.need.id==4 and BS.loot.nextLoot.text=="Next loot 1/2","a new loot visit resets selection instead of inheriting an old index")
+check(BS.loot.need.id==4 and BS.loot.incomingCard.position.text=="1/2","a new loot visit resets selection instead of inheriting an old index")
 navLoot={navLoot[1]};BS.Scan()
-check(not BS.loot.nextLoot.enabled and BS.loot.nextLoot.text=="Next loot 1/1","one blocked item leaves a clear disabled Next loot control")
+check(not BS.loot.incomingCard.prev:IsShown() and not BS.loot.incomingCard.next:IsShown() and not BS.loot.incomingCard.position:IsShown(),"one blocked item hides the entire highlighted loot pager")
 BS.lootOpen=false;BS.guidanceManual=true;BS.Scan()
-check(not BS.loot.nextLoot.shown and not BS.loot.need,"manual review without incoming loot hides the Next loot control")
+check(not BS.loot.incomingCard.next.shown and not BS.loot.need,"manual review without incoming loot hides the Next loot control")
 countBefore=resetNavigation();BS.db.confirmDrop=false
-BS.loot.nextLoot.scripts.OnClick();BS.loot.drop.scripts.OnClick();finishQuick()
+local actualAppraisal=BS.LootAppraisal
+BS.LootAppraisal=function(need)
+    local result=actualAppraisal(need);result.loss=0;result.unknown=false;return result
+end
+BS.RefreshGuidance()
+check(BS.loot.recommended=="leave" and BS.loot.adviceTitle.text:find("Leave loot",1,true) and not BS.loot.subtitle,"lower-value loot promotes Leave loot without a conflicting drop prompt")
+check(BS.loot.leave.fill[2]>BS.loot.drop.fill[2] and BS.loot.detailsButton.fill[4]==0,"leave recommendation has a colored control and details is quiet")
+local function checkRecommendationColor(button)
+    local title=BS.loot.adviceTitle.textColor
+    check(title[2]>title[1] and button.fill[2]>button.fill[1] and button.fill[4]==1,"recommended title and button both use green")
+end
+checkRecommendationColor(BS.loot.leave)
+local bagRow=BS.loot.row
+local savedReason,savedLetter=bagRow.reason,bagRow.letter
+local savedGain,savedThreshold=bagRow.auctionGain,bagRow.auctionThreshold
+bagRow.reason,bagRow.letter="Long auction explanation for item details","V"
+bagRow.auctionGain,bagRow.auctionThreshold=-59,100
+BS.RefreshGuidance()
+check(BS.loot.carriedCard.reason.text=="Auction gain after costs: -59c\nMinimum gain: 1s 00c","Malachite comparison fits two concise lines")
+check(bagRow.reason=="Long auction explanation for item details","card summary preserves the complete appraisal")
+bagRow.reason,bagRow.letter=savedReason,savedLetter
+bagRow.auctionGain,bagRow.auctionThreshold=savedGain,savedThreshold
+local explanation,_,_,choice=BS.GuidanceAdvice({loss=15},{loss=1})
+check(choice=="leave" and explanation:find("14c",1,true),"15c Malachite is worth keeping over 1c jerky")
+local closed=0;local normalClose=CloseLoot;CloseLoot=function()closed=closed+1 end
+BS.loot.leave.scripts.OnClick()
+check(closed==0 and BS.loot.need.id==5 and BS.loot.incomingCard.position.text=="1/2","leaving one item preserves other loot")
+BS.Scan();check(BS.loot.need.id==5 and #lootCalls==0 and deletions==countBefore,"left item stays skipped on rescan with no disposal")
+BS.loot.incomingCard.next.scripts.OnClick();check(BS.loot.need.id==6,"other loot remains navigable")
+BS.loot.incomingCard.next.scripts.OnClick();check(BS.loot.need.id==5,"left item stays out of the current visit")
+BS.OpenGuidance();check(BS.loot.incomingCard.position.text=="2/3","manual reopening restores skipped loot")
+local priorAuto=BS.db.lootHelper;BS.db.lootHelper=false
+BS.loot.leave.scripts.OnClick();BS.loot.leave.scripts.OnClick()
+check(BS.loot:IsShown() and closed==0 and BS.loot.need.id==4,"manual helper keeps the other loot available even with auto-open off")
+BS.loot.leave.scripts.OnClick()
+check(closed==1 and not BS.loot:IsShown() and deletions==countBefore,"last deliberate leave closes the reviewed visit")
+BS.db.lootHelper=priorAuto;resetNavigation()
+CloseLoot=normalClose
+BS.LootAppraisal=function(need)local result=actualAppraisal(need);result.unknown=true;return result end
+BS.RefreshGuidance();check(BS.loot.recommended=="details","unknown values recommend inspection")
+checkRecommendationColor(BS.loot.detailsButton)
+check(BS.loot.advice.textColor[1]>BS.loot.advice.textColor[2],"uncertain value warning uses amber")
+BS.LootAppraisal=actualAppraisal
+countBefore=resetNavigation();BS.db.confirmDrop=false
+BS.RefreshGuidance()
+check(BS.loot.recommended=="drop" and BS.loot.drop.caption.text=="Drop stack and loot","higher-value loot promotes the guarded exchange")
+checkRecommendationColor(BS.loot.drop)
+BS.loot.incomingCard.next.scripts.OnClick();BS.loot.drop.scripts.OnClick();finishQuick()
 check(deletions==countBefore+1 and #lootCalls==1 and lootCalls[1]==2,"drop-and-loot follows the selected second incoming item rather than the first slot")
 local remaining=0;for slot=1,3 do if items[slot] then remaining=remaining+1 end end
 check(remaining==2,"selected-loot disposal does not chain into other carried stacks")
@@ -555,4 +659,8 @@ assert(loadfile((arg[2] or source.."/tests").."/disenchant-cases.lua"))()(BS,{
     setCombat=function(v)combat=v end,setCursor=function(v)cursor=v end,
     counts=function()return deletions+sales end,
 })
+assert(loadfile((arg[2] or source.."/tests").."/quest-clutter-cases.lua"))()(BS,check)
+assert(loadfile((arg[2] or source.."/tests").."/obsolete-quest-cases.lua"))()(BS,check,source)
+assert(loadfile((arg[2] or source.."/tests").."/alt-bag-cases.lua"))()(BS,check)
+assert(loadfile((arg[2] or source.."/tests").."/alt-equipment-cases.lua"))()(BS,check)
 print("Passed "..checks.." provider, badges, loot-navigation, stable-target, secure-disenchant and disposal-history checks.")

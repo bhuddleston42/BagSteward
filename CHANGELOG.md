@@ -1,8 +1,24 @@
+## 0.4.8
+
+- Remember the Make room window position and avoid the loot window where space permits. Highlight navigation when multiple loot items are available and clarify the recommended action.
+
+## 0.4.7
+
+- Show the mail envelope and named recipient for eligible equipment upgrades across armor, weapons and accessories. Review or exclude individual upgrades with `/bs mail`.
+
+## 0.4.5
+
+- Practical can mark a spare general-purpose bag Keep for a named Alt Steward character and show the slot gain. Vendor and Make room checks protect the recommended bag.
+- Keep Bag Steward window controls together when its review overlaps Alt Steward.
+
 ## 0.4.4
+
+- Add a Quest leftovers review filter and `quests` subcommand, using completed, abandoned and outlevelled quest evidence while preserving current quest and manual keeps. Explain the outgrown Stormwind Armor Marker's remaining reward.
+- Integrate confirmed obsolete quest-only items into normal Vendor/Make room advice with a distinct X badge. Preserve caveats and keeps; recheck obsolete evidence before acting.
 
 - Add shared purple D recommendations for enchanters when expected materials beat selling by the configured gain threshold. Preserve current-use Keep and Bank choices; keep D items out of Daylight's automatic seller and Mail Steward's automatic mail selection.
 - Add right-click Disenchant item with a named review and a secure single-item spell button. Recheck exact stack identity, locks, cursor, combat and Keep changes; confirm history only after successful casting and matching item loss.
-- Add Next loot on the incoming-item card, independent of Next drop, with separate counts and stable selection during loot rescans.
+- Place Next bag item and Next loot item beneath their respective item cards, with separate counts and stable selection during loot rescans.
 - Ordinary Make room Drop now uses the single-stack drop-and-loot flow. Routine confirmations default off and remain optional in settings; explicit kept-item overrides always confirm.
 - Shift-click Drop stack in Make room to discard the displayed unkept stack without confirmation.
 - After a confirmed deletion, attempt to loot only the incoming item shown beside it. Without incoming loot, the shortcut only discards the displayed stack.

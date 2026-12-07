@@ -10,6 +10,10 @@ Auction advice uses a configurable minimum gain; an item below your threshold is
 
 ## Stay in control
 
+With Alt Steward enabled, Practical checks transferable equipment and spare general-purpose bags against your alts' recorded gear on the same realm and faction. An envelope marks **Send to alt**. Open `/bs mail` to see the recipient and why the item helps. Equipment comparisons use the recipient's eligible slots. A bag recommendation shows how many slots they gain. Gear reserved for the sender, including items in saved equipment sets, stays out of alt mail.
+
+Right-click a recommendation and choose **Keep this item here** to take that copy out of outgoing mail. It stays in the filter so you can restore it. When the game cannot identify individual copies, the menu offers an all-copies choice. Mail Steward can send the selected upgrades directly to those alts.
+
 *   Sort the review by column, inspect whole-stack value and reasons, and filter your manual Keeps.
 *   Right-click to Keep, Stop keeping, Keep in bank, carry here, sell, or request a whole-stack drop. Your explicit choice wins; kept and banked items stay out of automatic discard suggestions.
 *   Named confirmations recheck the item and quantity. A kept-item override always asks for confirmation.
@@ -66,11 +70,17 @@ The panel and K/V/A badges share the same stack-specific decision. A disposal co
 
 The selected evaluator now drives both the loot helper and Daylight K/V/A badges. The default **Practical / ItemTree facts** uses ItemTree facts, with no automatic gear Keep for future training or levels when the client confirms the item is not usable now. Explicit manual keeps, current quest reserves and profession tools remain protected. **ItemTree** (unchanged verdicts) and **Bag Steward appraisal** (the previous model) are alternatives in settings; only one runs at a time. Missing provider data stays Unknown.
 
-**When enabled in settings, Ctrl+D toggles Make room open or closed; it never deletes.** The same panel opens below the loot window when general bags are full. It compares whole stacks and explains whether leaving the incoming loot is better. Drop revalidates the displayed stack, cursor and loot before disposal. Routine confirmation is optional. Keep applies to all copies on this character. Next drop only changes the displayed carried candidate; Next loot changes the incoming comparison. Recent history distinguishes Requested, confirmed Deleted/Sold, and Not confirmed; requests are not reported as completed without a matching bag change.
+**When enabled, Ctrl+D opens or closes Make room.** The panel compares whole stacks and highlights the recommended action. **Leave loot** keeps the carried stack. **Drop stack and loot** discards the displayed stack and tries to pick up the selected loot after the bag change. **Always keep** protects every copy on this character. Item details and Review all bags appear below the cards.
 
 **Drop stack in Make room discards the displayed unkept stack and picks up the incoming item shown beside it.** Routine drop confirmation defaults off; you can enable **Confirm routine stack drops** in settings. With that option enabled, Shift-click skips the routine popup. A right-click override of a kept item always requires its named confirmation. Bag Steward waits for the deletion's matching bag change before attempting to loot that one item. It does not loop through candidates or loot the rest of the corpse. Without incoming loot, Drop simply discards the displayed stack. Every action rechecks the exact carried stack and Keep decision. A changed/closed loot visit, changed item/count/source, occupied cursor, combat, lock or lost space cancels the follow-up. Native bind/quest loot dialogs still apply.
 
-**Next loot** on the incoming-item card cycles through blocked loot independently of **Next drop**. Each shows its own position/count. The selected loot stays selected through rescans during the same loot visit; compatible drop candidates and the comparison update for that item. Neither Next button deletes or loots anything.
+Use the arrows in each card header to browse bag items and incoming loot independently. With several items available, **Leave loot** skips the displayed item for this visit. Reopen Make room to reconsider skipped items.
+
+**Quest leftovers** in the review filter, or `/bs quests` when the short alias is available (`/bstew quests` always), lists possible clutter with quest evidence. ItemTree's public facts distinguish completed, abandoned and outlevelled quest uses. Missing from the quest log alone does not prove an item is obsolete. Right-click **Details** for quest names and explanations.
+
+**X means obsolete quest item.** Under the default Practical evaluator, bound quest-only items whose known quest uses are all confirmed completed and which have no remaining known use enter ordinary recommendations: **Vendor** if they have a vendor return, **Discard** / **Make room** otherwise. The same X appears in Daylight and Baganator, the review window, loot comparison and broker tooltip. Manual Keep/Bank, active or planned quests, future uses and other current uses take precedence. Actions recheck the evidence; a stale X recommendation stops for review. Abandoned and outlevelled items retain their review caveats. Nothing is removed automatically.
+
+The **Stormwind Armor Marker** is also shown as an old reward turn-in once you are at least ten levels above its level-10 **Cloth and Leather Armor** quest. Its reputation reward is explained; the marker is not declared worthless just because the armour is old. If the quest is still active, its protection stays in effect. Other voucher families need their own verified quest/reward links before being added.
 
 Pausing RXP automatic discarding is optional. Its previous setting is retained for undo. The optional Ctrl+D shortcut uses a runtime override and leaves saved binding maps intact.
 
