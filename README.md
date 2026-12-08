@@ -4,6 +4,12 @@ A calmer way to answer “what can leave my bags?” in **WoW Forever**. Review 
 
 ![Stack recommendations and values in the Daylight bag review](https://media.forgecdn.net/attachments/2352/727/bag-review-png.png)
 
+## Why we recommend ItemTree
+
+Bag Steward works on its own, but we really recommend installing **Rockjaw Bonesnapper Co’s excellent [ItemTree](https://www.curseforge.com/wow/addons/itemtree)**. It makes Bag Steward’s recommendations a lot smarter. Take a six-slot bag. Is it an upgrade you should equip, or a spare you could use in the bank? ItemTree helps Bag Steward tell the difference and mark it **Keep** or **Bank**.
+
+ItemTree is worth exploring in its own right. Start with a stack of Linen Cloth, follow it through a Bolt of Linen Cloth to the bags you can sew, then look up what drops the cloth or which quests use it. A huge thank-you to Rockjaw Bonesnapper Co for making those connections available to other addons.
+
 ## Context matters
 
 The Practical evaluator uses ItemTree facts with your current quests, professions, available supplies, and storage needs. Your only usable food is useful even when it is a tier below you. Surplus supplies and useful future quest, recipe, or Faire items can belong in the bank. Completed quest leftovers lose obsolete quest protection when completion data confirms it. A separate reserve keeps a whole stack your current hunter pet can eat, even when it is a low-tier or buff food for your character. Working food-buff stock stays carried too, using ItemTree’s class suitability and comparisons with usable buffs already in your bags.
@@ -27,7 +33,7 @@ Right-click a recommendation and choose **Keep this item here** to take that cop
 
 Use `/bstew` to review or `/bstew options` for settings. Enable the optional Ctrl+D shortcut and optional pause of RestedXP automatic discard there.
 
-The default Practical evaluator needs [ItemTree](https://www.curseforge.com/wow/addons/itemtree). Alternatively select Bag Steward appraisal for the standalone financial model, with vendor values and optional Auctionator or TradeSkillMaster quotes. Missing provider data remains visible as Review. Questie and RestedXP add quest context when available.
+For price-based advice without ItemTree, choose **Bag Steward appraisal** in settings. It uses vendor values and optional Auctionator or TradeSkillMaster quotes. Questie and RestedXP add quest context when available.
 
 Selling and dropping require your input. Auction quotes are estimates, not guaranteed sales.
 
