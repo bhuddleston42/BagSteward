@@ -1,4 +1,5 @@
 local source=assert(arg[1]);local BS={}
+ItemTreeAPI={version=1,GetItemFacts=function() return nil end} -- facts supplied directly below
 function UnitLevel()return 20 end
 function InCombatLockdown()return false end
 for _,file in ipairs({'Engine','Providers','Bank'})do assert(loadfile(source..'/'..file..'.lua'))('BagSteward',BS)end

@@ -247,10 +247,12 @@ local function PaintGuidance(f,row,incoming,waiting)
         body=InCombatLockdown() and "You can review these items during combat." or "Bag Steward is waiting for the item details to update."
         action,tone=nil,"neutral"
     end
-    f.recommended=action
+    -- Paging is an explicit alternative, not a claim that it is the cheapest.
+    local alternative = f.candidateChosen and f.candidateIndex>1
+    f.recommended=not alternative and action or nil
     f.advicePanel:SetWidth(width-32)
     f.advicePanel:SetBackdropColor(.09,.12,.13,1)
-    f.adviceTitle:SetText(action and ("Recommended · "..title) or title)
+    f.adviceTitle:SetText(action and ((alternative and "Selected item · " or "Recommended · ")..title) or title)
     f.adviceTitle:SetTextColor(unpack(action and tones.positive or tones[tone]))
     f.adviceTitle:SetWidth(width-56)
     f.advice:SetTextColor(unpack(tone=="caution" and tones.caution or { .94,.94,.93 }))
@@ -327,7 +329,7 @@ function BS.RefreshGuidance(nextCandidate, nextLoot)
     local f = BS.loot
     if not f or not BS.initialized then return end
     local needs, waiting = BS.ReadBlockedLoot()
-    if f.lootSession~=BS.lootSession then f.skipped={} end
+    if f.lootSession~=BS.lootSession then f.skipped={}; f.candidateChosen=nil end
     for n=#needs,1,-1 do
         if SameLoot(needs[n],f.skipped[needs[n].slot]) then table.remove(needs,n) end
     end
@@ -344,8 +346,21 @@ function BS.RefreshGuidance(nextCandidate, nextLoot)
     f.lootIndex, f.lootSession = lootIndex, BS.lootSession
     local candidates = BS.GuidanceCandidates(need)
     local index = 1
-    for n,row in ipairs(candidates) do if Same(f.target,row.item) then index=n; break end end
-    if nextCandidate and #candidates>0 then index = (index-1+(nextCandidate==-1 and -1 or 1)) % #candidates + 1 end
+    -- Follow the current ranking unless the player deliberately paged to a
+    -- particular stack. An automatic target must not pin an older recommendation
+    -- when item data, prices or the bag contents change.
+    if f.candidateChosen then
+        local found
+        for n,row in ipairs(candidates) do
+            if Same(f.target,row.item) then index,found=n,true; break end
+        end
+        if not found then f.candidateChosen=nil end
+    end
+    if nextCandidate and #candidates>0 then
+        index = (index-1+(nextCandidate==-1 and -1 or 1)) % #candidates + 1
+        f.candidateChosen=true
+    end
+    f.candidateIndex=index
     local row = candidates[index]
     f.row, f.need = row, need
     f.target = row and BS.Copy(row.item) or nil
@@ -376,7 +391,7 @@ function BS.RefreshGuidance(nextCandidate, nextLoot)
 end
 
 function BS.OpenGuidance()
-    if BS.loot then BS.loot.skipped={} end
+    if BS.loot then BS.loot.skipped={}; BS.loot.target=nil; BS.loot.candidateChosen=nil end
     if BS.details and BS.details:IsShown() then BS.details.returnSource=nil;BS.details:Hide() end
     if BS.review and BS.review:IsShown() then BS.review:Hide() end
     BS.guidanceManual, BS.guidanceDismissed = true, false
@@ -486,7 +501,7 @@ function BS.SetupGuidance()
     events:SetScript("OnEvent",function(_,event)
         if event=="LOOT_OPENED" then
             BS.guidanceDismissed=false
-            if BS.loot then BS.loot.target=nil end
+            if BS.loot then BS.loot.target=nil; BS.loot.candidateChosen=nil end
         elseif event=="LOOT_CLOSED" then BS.guidanceManual=false; BS.guidanceDismissed=false
         else BS.TakeReviewBinding() end
         BS.QueueScan()

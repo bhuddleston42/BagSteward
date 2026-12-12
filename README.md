@@ -33,7 +33,7 @@ Right-click a recommendation and choose **Keep this item here** to take that cop
 
 Use `/bstew` to review or `/bstew options` for settings. Enable the optional Ctrl+D shortcut and optional pause of RestedXP automatic discard there.
 
-For price-based advice without ItemTree, choose **Bag Steward appraisal** in settings. It uses vendor values and optional Auctionator or TradeSkillMaster quotes. Questie and RestedXP add quest context when available.
+For price-based advice without ItemTree, choose **Bag Steward appraisal** in settings. It uses vendor values and optional Auctionator or TradeSkillMaster quotes. Questie, RestedXP and Zygor add quest context when available.
 
 Selling and dropping require your input. Auction quotes are estimates, not guaranteed sales.
 
@@ -150,7 +150,7 @@ Manual keeps apply to every copy of that item ID on the current character. They 
 
 The loot helper appears below the loot frame when looting with full general bags. It offers Drop, Keep and Review. It disappears when looting ends or space becomes available. A specialty bag's free slots do not count as room for ordinary loot. When general bags are full, items in general bags rank ahead of specialty-bag items.
 
-**Quest items and needed turn-in quantities appear in Kept items by default.** Right-click a row and select **Stop keeping** to release all copies of that item on this character. The choice is saved across reloads. Choose **Keep item** to keep it again. Automatic quest keeps use the native quest log and bag flags, Quest item category, quest binding, QuestieDB's public quest-objective data, and quest-linked collection/turn-in steps in the currently loaded RXP guide.
+**Quest items and needed turn-in quantities appear in Kept items by default.** Right-click a row and select **Stop keeping** to release all copies of that item on this character. The choice is saved across reloads. Choose **Keep item** to keep it again. Automatic quest keeps use the native quest log and bag flags, Quest item category, quest binding, QuestieDB's public quest-objective data, and quest-linked steps in the loaded RestedXP and Zygor guides.
 
 Ordinary items such as Murloc Eyes or cooking meats can therefore appear as **Keep** even though their item type is food or trade goods. Right-click a row → **Details** to see the quest name, source, needed quantity and carried quantity. A finished collection objective stays reserved until hand-in unless you release the item. Completed quests and obsolete guide-only needs stop contributing to the reserve when their source updates.
 
@@ -158,9 +158,9 @@ Requirements for the same item in different quests are added together. Multiple 
 
 **Auto-keep quest items** also covers native Quest-category/bound items and quest starters regardless of surplus, and required source items without a published quantity. These keeps can be released individually from the same menu.
 
-Scope: active quests, plus linked needs found in the **currently loaded RXP guide**. RXP completed collect steps are not mistaken for completed hand-ins. QuestieDB supplies quantities for active quests and RXP's upcoming hand-ins, rather than blacklisting every item ever used by any quest. Unlinked shopping lists and profession-leveling collections are not automatically treated as turn-in reserves. Unloaded chapters, guide prose without structured item/quest links, and missing database records can require a manual Keep.
+Scope: active quests, plus linked needs in the **currently loaded guides**. For Zygor, Bag Steward reads applicable collection, acceptance and turn-in goals from the current step onward. Advancing or switching guides updates the reserves. RXP completed collect steps are not mistaken for completed hand-ins. QuestieDB supplies quantities for active quests and RXP's upcoming hand-ins, rather than blacklisting every item ever used by any quest. Unlinked shopping lists and profession-leveling collections are not automatically treated as turn-in reserves. Unloaded chapters, guide prose without structured item/quest links, and missing database records can require a manual Keep.
 
-Questie readiness/quest updates and native quest events trigger refreshes. A lightweight poll detects RXP guide/step changes. The read-only RXP adapter uses the installed v4.11.35 guide structure; future RXP changes may require an adapter update. Optional addons can be absent; native quest-log protection remains. **/bstew status** reports the available sources.
+Questie readiness/quest updates and native quest events trigger refreshes. A lightweight poll detects RestedXP and Zygor guide/step changes. The read-only RXP adapter uses the installed v4.11.35 guide structure; future RXP changes may require an adapter update. Optional addons can be absent; native quest-log protection remains. **/bstew status** reports the available sources.
 
 **Profession tools are also protected by default**, with a separate **Ignore profession tools** checkbox. Mining picks, skinning knives, blacksmith hammers, engineering tools, runed enchanting rods, alchemy tools, Flint and Tinder, fishing poles and the known Forever tool variants appear as Keep. Drop/sell actions are blocked while protection is on. Raw rods, vials, consumed wood and other crafting materials are not treated as reusable tools. This uses known tool IDs and item categories, not English name matching; custom items outside those known categories/IDs may need a manual ignore.
 
@@ -248,7 +248,7 @@ Original Bag Steward files are provided under the MIT license in LICENSE.txt. Em
 - LibDataBroker-1.1: tekkub and contributors, retained unmodified as an embedded library. Upstream embedding instructions: https://www.wowace.com/projects/libdatabroker-1-1 ; source/API: https://github.com/tekkub/libdatabroker-1-1
 - LibDBIcon-1.0: Funkeh, nebula169 and contributors; embedded unmodified, Ace3 Style BSD license. https://www.wowace.com/projects/libdbicon-1-0
 
-No addon-specific code is copied from KeepOrToss or DropTheCheapestThing. Standard libraries were copied unmodified from installed distributions. Integrations use the public TSM, Auctionator, Baganator and QuestieDB APIs, plus native quest data and a read-only RXP guide adapter. No quest database or guide content is redistributed.
+No addon-specific code is copied from KeepOrToss or DropTheCheapestThing. Standard libraries were copied unmodified from installed distributions. Integrations use the public TSM, Auctionator, Baganator and QuestieDB APIs, plus native quest data and read-only guide adapters. No quest database or guide content is redistributed.
 
 ## Other addons worth trying
 

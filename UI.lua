@@ -820,10 +820,10 @@ local function MakeOptions()
     Text(f,"GameFontNormal",21,-385,355,"One evaluator for bag letters and loot guidance")
     f.evaluator=picker(f,355,{"practical","itemtree","legacy"},function(id)
         return (BS.providers[id] or {}).label or "Evaluator unavailable"
-    end,BS.ActiveEvaluator,function(id) BS.SelectEvaluator(id);f.evaluator.refreshChoice() end)
+    end,BS.ConfiguredEvaluator,function(id) BS.SelectEvaluator(id);f.evaluator.refreshChoice() end)
     f.evaluator:SetPoint("TOPLEFT",21,-407)
     Text(f,"GameFontHighlight",21,-448,355,
-        "Practical uses ItemTree facts without an automatic gear Keep for future training or levels.\n\nEnable Ctrl+D above, or bind Make room in Key Bindings. Drop uses the displayed stack. Kept-item overrides always confirm. Keep marks every copy on this character.\n\nReview all bags for kept items and more choices. Legacy appraisal tuning is at the right; it is used only with Bag Steward appraisal.")
+        "Practical uses ItemTree when enabled. Without it, Bag Steward appraises by price and cannot judge gear upgrades. Your choice stays saved.\n\nEnable Ctrl+D above, or bind Make room in Key Bindings. Drop uses the displayed stack. Kept-item overrides always confirm. Keep marks every copy on this character.\n\nReview all bags for kept items and more choices.")
     f.description = Text(f, "GameFontDisableSmall", 423, -603, 455,
         "Numbers save on Enter or focus loss. Defaults are conservative assumptions, not market guarantees.")
     for n, spec in ipairs(numberOptions) do
@@ -857,6 +857,7 @@ local function MakeOptions()
     f:SetScript("OnHide", function()
         for _, data in pairs(f.edits) do data.edit:ClearFocus() end
     end)
+    Button(f, "Bank Plan", 136, 178, -609, function() BS.OpenBankPlan() end)
     Button(f, "Restore defaults", 142, 21, -609, function()
         for k, v in pairs(BS.defaults) do BS.db[k]=v end
         f:Hide(); f:Show(); BS.UpdateMinimap(); BS.ClearPrices(); BS.Scan()
@@ -868,11 +869,14 @@ local function MakeOptions()
     Text(panel, "GameFontHighlight", 16, -55, 600,
         "Stack-value discard advice, vendor and AH review.\n\nOpen the settings window to configure automatic context panels, Baganator marks and valuation assumptions.\n\n/bstew (review), /bstew options, /bstew refresh, /bstew status.")
     Button(panel, "Open Bag Steward settings", 230, 16, -190, function() BS.OpenOptions() end)
+    Button(panel, "Bank Plan", 140, 16, -225, function() BS.OpenBankPlan() end)
     if Settings and Settings.RegisterCanvasLayoutCategory then
         local category = Settings.RegisterCanvasLayoutCategory(panel, "Bag Steward")
         Settings.RegisterAddOnCategory(category); BS.settingsCategory = category
     elseif InterfaceOptions_AddCategory then InterfaceOptions_AddCategory(panel) end
 end
+
+BS.BankWidgets = {Text=Text, Button=Button, Window=Window}
 
 function BS.OpenOptions()
     if BS.options then BS.options:Show(); focusBagWindow(BS.options) end

@@ -1,5 +1,5 @@
 local _, BS = ...
--- Native quest log + public QuestieDB contract 2 + a read-only RXP adapter.
+-- Native quest log, QuestieDB and the player's loaded guides.
 -- No worldwide "ever used in a quest" blacklist, and no writes to other addons.
 local function Safe(fn, ...)
     if type(fn) ~= "function" then return nil end
@@ -51,6 +51,50 @@ local function QuestItems(map, lib, id, title, source)
         Add(map,itemID,nil,math.huge,id,title,source.." (required source item)")
     end
 end
+function BS.BankQuestItems(id)
+    local map,result={byID={},byName={}},{}
+    if id then QuestItems(map,Library(),id,nil,"Quest") end
+    for itemID,entries in pairs(map.byID) do
+        for _,entry in pairs(entries) do result[itemID]=entry.amount end
+    end
+    return result
+end
+
+local function ZygorProgress()
+    local viewer = ZygorGuidesViewer
+    local guide = viewer and viewer.CurrentGuide
+    local current = viewer and tonumber(viewer.CurrentStepNum)
+    if guide and guide.fully_parsed and type(guide.steps)=="table" and current and guide.steps[current] then
+        return guide,current
+    end
+end
+
+local function ZygorNeeds(map,lib,active,guide,current)
+    local seen = {}
+    for index=current,#guide.steps do
+        local step = guide.steps[index]
+        if step and type(step.goals)=="table" and Safe(step.AreRequirementsMet,step,nil,true) then
+            for _,goal in ipairs(step.goals) do
+                local id = tonumber(goal.questid)
+                local collect = goal.action=="get" or goal.action=="collect"
+                local handIn = goal.action=="turnin" or goal.action=="accept"
+                if id and id>0 and (collect or handIn) and (active[id] or not Done(id))
+                    and Safe(goal.IsVisible,goal) then
+                    local title = DB(lib,id,"name") or goal.quest or ("Quest "..id)
+                    local source = "Zygor step "..index
+                    map.zygorQuests[id] = true
+                    if collect then
+                        Add(map,tonumber(goal.targetid),goal.target,tonumber(goal.count) or 1,id,title,source)
+                    elseif not seen[id] then
+                        QuestItems(map,lib,id,title,source)
+                        seen[id] = true
+                    end
+                end
+            end
+        end
+    end
+end
+
 function BS.RebuildQuestNeeds()
     local map = {byID={},byName={},future={byID={},byName={}}}
     local lib, active = Library(), {}
@@ -121,11 +165,15 @@ function BS.RebuildQuestNeeds()
             end
         end
     end
+    local zygor,current = ZygorProgress()
+    map.zygorQuests = {}
+    if zygor then ZygorNeeds(map,lib,active,zygor,current) end
     map.active=active
     BS.questNeeds=map
     BS.questTotals=nil
-    BS.questStatus=string.format("Quest log; QuestieDB %s; RXP %s.",
-        lib and "available" or "absent", guide and (guide.name or "loaded guide") or "no loaded guide")
+    BS.questStatus=string.format("Quest log; QuestieDB %s; RXP %s; Zygor %s.",
+        lib and "available" or "absent", guide and (guide.name or "loaded guide") or "no loaded guide",
+        zygor and ((zygor.title_short or zygor.title or "guide").." (step "..current..")") or "no loaded guide")
 end
 local function AllowedMask(mask,id)
     if mask==nil or mask==0 then return true end
@@ -364,13 +412,16 @@ function BS.WatchQuestGuide()
         BS.questCallbacks=true
     end
     if BS.questTicker or not C_Timer.NewTicker then return end
-    local previousGuide,previousStep
+    local previousGuide,previousStep,previousZygor,previousZygorStep
     BS.questTicker=C_Timer.NewTicker(2,function()
         local rxp=BS.GetRXP()
         local guide=type(rxp)=="table" and rxp.currentGuide
         local step=guide and Safe(rxp.GetGuideProgress,guide)
-        if guide~=previousGuide or step~=previousStep then
-            previousGuide,previousStep=guide,step; BS.QueueScan()
+        local zygor,zygorStep=ZygorProgress()
+        if guide~=previousGuide or step~=previousStep or zygor~=previousZygor or zygorStep~=previousZygorStep then
+            previousGuide,previousStep=guide,step
+            previousZygor,previousZygorStep=zygor,zygorStep
+            BS.QueueScan()
         end
     end)
 end

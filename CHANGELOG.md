@@ -1,3 +1,7 @@
+## 0.5.0
+
+- Plan how much the bank alt should reserve for trained professions. Review surplus for auction or vendor and check upcoming guide steps when deciding which quest materials to keep.
+
 ## 0.4.8
 
 - Remember the Make room window position and avoid the loot window where space permits. Highlight navigation when multiple loot items are available and clarify the recommended action.

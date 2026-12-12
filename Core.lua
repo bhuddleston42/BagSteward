@@ -246,6 +246,7 @@ function BS.Scan()
         rows[#rows+1], bySlot[item.bag .. ":" .. item.slot] = row, row
     end
     BS.rows, BS.bySlot, BS.context, BS.free, BS.total = rows, bySlot, ctx, free, total
+    if BS.BankPlanner then BS.BankPlanner.Refresh(); BS.BankPlanner.UpdateWindow() end
     BS.ranked = BS.Rank(rows, free == 0)
     BS.NotifyDecisionsChanged()
     if BS.UpdateBroker then BS.UpdateBroker() end
@@ -328,13 +329,22 @@ function BS.ValidateTarget(target, selling, providerOverride, reviewOnly)
         return nil, "That stack changed. Refresh and choose it again."
     end
     if item.locked then return nil, "That stack is locked; wait and try again." end
+    local plannedRow
+    if BS.BankPlanner and (BS.BankPlanner.Active() or BS.BankPlanner.sender) then
+        BS.Scan()
+        local pick=BS.BankPlanner.Lookup(item.bag,item.slot,item.id,item.link,item.count)
+        if pick then plannedRow=BS.bySlot[item.bag..":"..item.slot] end
+        if pick and (pick.keep>0 or pick.letter=="?" or (selling and pick.letter=="A")) then
+            return nil, "Check Bank Plan for this stack. "..BS.BankPlanner.Explain(pick)
+        end
+    end
     local context = {}
     for key,value in pairs(BS.context or {ignored=BS.char.ignored}) do
         if key~="supplies" and key~="bankSurplus" then context[key]=value end
     end
     context.level = UnitLevel("player")
     BS.BuildSupplyContext(BS.ReadCarriedItems(),context)
-    local current = BS.EvaluateUsingProvider(item, context, BS.db)
+    local current = plannedRow or BS.EvaluateUsingProvider(item, context, BS.db)
     if target.obsoleteQuest and not current.obsoleteQuest then
         return nil,"That item's obsolete-quest advice changed. Refresh and review it again."
     end

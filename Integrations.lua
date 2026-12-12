@@ -25,7 +25,8 @@ function BS.RegisterBaganator()
             local bag, slot = loc.bagID, loc.slotIndex
             if not bag and loc.GetBagAndSlot then bag, slot = loc:GetBagAndSlot() end
             if bag == nil or slot == nil then return false end
-            local row = BS.bySlot[bag .. ":" .. slot]
+            local row = BS.BankPlanner and BS.BankPlanner.Lookup(bag,slot,details.itemID,details.itemLink,details.stackCount)
+            row = row or BS.bySlot[bag .. ":" .. slot]
             if not row or row.item.id ~= details.itemID or
                 (details.itemLink and row.item.link ~= details.itemLink) or
                 (details.guid and row.item.guid and details.guid ~= row.item.guid) then return false end

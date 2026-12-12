@@ -172,6 +172,29 @@ BS.CreateUI()
 BS.Scan()
 local function row(slot) return BS.bySlot["0:"..slot] end
 check(BS.ActiveEvaluator()=="practical","practical evaluator is the shared default")
+do
+    local api,addons,auctions=ItemTreeAPI,C_AddOns,Auctionator
+    ItemTreeAPI=nil
+    C_AddOns={IsAddOnLoaded=function(name) assert(name=="ItemTree");return false end}
+    Auctionator={API={v1={GetAuctionPriceByItemLink=function(_,link) if link=="item:2" then return 50000 end end,
+        GetAuctionAgeByItemLink=function()return 0 end}}}
+    BS.ClearPrices(); BS.Scan()
+    check(BS.ConfiguredEvaluator()=="practical" and BS.ActiveEvaluator()=="legacy","bank loadout keeps Practical preference")
+    check(row(1).letter=="V" and row(1).loss==10 and row(2).letter=="A","standalone stack value and Auctionator badges")
+    check(BS.BadgeLetter(nil,items[2],0,2)=="A","exact badge matches shared fallback row")
+    BS.char.banked[2]=true;BS.char.ignored[1]=true;BS.Scan()
+    check(row(2).letter=="B" and row(1).letter=="K","bank and carry choices survive fallback")
+    BS.char.banked[2]=nil;BS.char.ignored[1]=nil
+    local hearth=BS.EvaluateUsingProvider({id=6948,count=1,loaded=true,bound=true,vendor=0}, {}, BS.db)
+    check(hearth.letter=="K" and BS.IsProtected(hearth),"hearthstone stays out of fallback drop candidates")
+    BS.SelectEvaluator("itemtree");check(row(1).unknown and row(1).provider=="itemtree","explicit ItemTree remains strict")
+    BS.SelectEvaluator("practical")
+    C_AddOns.IsAddOnLoaded=function()return true end;BS.Scan()
+    check(row(1).unknown and row(1).provider=="practical","loaded addon with delayed API stays safe")
+    ItemTreeAPI,C_AddOns,Auctionator=api,addons,auctions
+    BS.ClearPrices(); BS.Scan()
+    check(BS.db.evaluator=="practical" and row(3).letter=="K" and row(3).provider=="practical","ItemTree resumes without changing settings")
+end
 check(row(2).verdict=="Vendor","hypothetical gun training does not keep the gun")
 check(row(3).verdict=="Keep","an actually usable upgrade is still kept")
 check(BS.BadgeLetter(facts[2],items[2])=="V","badge agrees about the untrained gun")
@@ -654,6 +677,9 @@ BS.loot.incomingCard.next.scripts.OnClick();BS.loot.drop.scripts.OnClick();finis
 check(deletions==countBefore+1 and #lootCalls==1 and lootCalls[1]==2,"drop-and-loot follows the selected second incoming item rather than the first slot")
 local remaining=0;for slot=1,3 do if items[slot] then remaining=remaining+1 end end
 check(remaining==2,"selected-loot disposal does not chain into other carried stacks")
+assert(loadfile((arg[2] or source.."/tests").."/guidance-ranking-cases.lua"))()(BS,{
+    check=check,itemData=itemData,items=items,facts=facts,counts=function()return deletions+sales end,
+})
 assert(loadfile((arg[2] or source.."/tests").."/disenchant-cases.lua"))()(BS,{
     check=check,itemData=itemData,items=items,facts=facts,
     setCombat=function(v)combat=v end,setCursor=function(v)cursor=v end,

@@ -134,4 +134,61 @@ facts[800].keep.darkmoon.handIn=false
 check(judge(faireItem,{ignored={[800]="Carry"}}).letter=="K","manual Keep beats closed-Faire automatic banking")
 local bank=judge(faireItem)
 check(#BS.Rank({bank},true)==0,"new future-use B items remain protected from automatic disposal")
+local intestines=item(3172)
+facts[3172]={known=true,keep={marked=true,byUse=true,line="Keep (3)",tags={"keep"}},
+    quests={keepUpTo=3,needs={418}},route={needed=false,need=0}}
+quests[418]={name="Thelsamar Blood Sausages",requiredLevel=5,questLevel=11}
+level=12;rxp=nil;BS.RebuildQuestNeeds()
+check(judge(intestines).letter=="V","an untracked quest-only use does not reserve the reagent")
+BS.questNeeds.active[418]=true
+check(judge(intestines).letter=="K","a logged quest retains its ingredient despite the minimum level")
+BS.questNeeds.active[418]=nil;BS.questNeeds.logKnown=false
+check(judge(intestines).letter=="K","an incomplete log cannot release a quest keep")
+BS.questNeeds.logKnown=true
+facts[3172].keep.always=true
+check(judge(intestines).letter=="K","explicit ItemTree Keep wins")
+facts[3172].keep.always=nil;facts[3172].quests.keepUpTo=nil
+check(judge(intestines).letter=="K","other ItemTree keeps survive the quest check")
+facts[3172].quests.keepUpTo=3
+local function visible() return true end
+local function step(goals) return {AreRequirementsMet=visible,goals=goals or {}} end
+local collect={action="get",targetid=3172,questid=418,count=3,IsVisible=visible}
+local handIn={action="turnin",questid=418,IsVisible=visible}
+local guide={title_short="Guide fixture",fully_parsed=true,steps={step(),step({collect}),step({handIn}),step()}}
+local viewer={CurrentGuide=guide,CurrentStepNum=1}
+ZygorGuidesViewer=viewer
+quests[418].objectives={{},{},{{3172,nil,3}}}
+local function badge()
+    BS.RebuildQuestNeeds()
+    intestines.questUse=BS.GetQuestUse(intestines)
+    intestines.quest=intestines.questUse and intestines.questUse.blocked
+    return judge(intestines).letter
+end
+check(badge()=="K" and intestines.questUse.required==3,"an upcoming Zygor collection and hand-in reserve the same materials once")
+viewer.CurrentStepNum=2
+check(badge()=="K","the current Zygor step protects the reagent")
+viewer.CurrentStepNum=3
+check(badge()=="K","the upcoming hand-in retains gathered materials after the collect step")
+viewer.CurrentStepNum=4
+check(badge()=="V","a passed Zygor quest releases its guide-only reserve")
+C_QuestLog.GetNumQuestLogEntries=function() return 1 end
+C_QuestLog.GetInfo=function() return {questID=418,title=quests[418].name} end
+check(badge()=="K","a logged quest still protects the reagent past the guide step")
+C_QuestLog.GetNumQuestLogEntries=function() return 0 end
+viewer.CurrentStepNum=1
+done[418]=true
+check(badge()=="V","completed quests in later Zygor steps are ignored")
+done[418]=nil
+guide.steps[2].AreRequirementsMet=function() return false end
+handIn.IsVisible=function() return false end
+check(badge()=="V","inapplicable Zygor steps and goals create no reserve")
+guide.steps[2].AreRequirementsMet=visible
+collect.questid=nil
+check(badge()=="V","an unlinked Zygor shopping list creates no quest reserve")
+handIn.IsVisible=visible
+quests[418].objectives=nil
+check(badge()=="K","ItemTree can identify a reagent for an upcoming Zygor hand-in when Questie lacks the objective")
+viewer.CurrentGuide=nil
+check(badge()=="V","unloading the Zygor guide clears its reservations")
+ZygorGuidesViewer=nil
 print("Passed "..checks.." future quest, unlearned recipe and Faire bank checks.")

@@ -7,8 +7,19 @@ function BS.RegisterEvaluator(key, provider)
     BS.providers[key] = provider
 end
 
-function BS.ActiveEvaluator()
+function BS.ConfiguredEvaluator()
     return BS.db and BS.db.evaluator or "practical"
+end
+
+function BS.ActiveEvaluator()
+    local selected = BS.ConfiguredEvaluator()
+    -- Only Practical adapts to the character's loadout. A loading provider
+    -- or an unknown individual item must never become a financial guess.
+    if selected == "practical" and not ItemTreeAPI then
+        local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
+        if not loaded or not loaded("ItemTree") then return "legacy" end
+    end
+    return selected
 end
 
 function BS.SelectEvaluator(key)
@@ -113,12 +124,28 @@ BS.RegisterEvaluator("legacy", {
     label = "Bag Steward appraisal",
     Evaluate = function(item, ctx, cfg)
         local row = BS.Evaluate(item, BS.GetQuote(item), ctx, cfg)
+        if item.id == 6948 then
+            row.verdict, row.protectedByProvider, row.reason = "Keep", true, "Hearthstone for return travel."
+        end
         row.provider, row.providerLabel = "legacy", "Bag Steward appraisal"
         row.letter = row.verdict == "Keep" and "K" or row.verdict == "AH" and "A" or
             row.verdict == "Vendor" and "V" or row.verdict == "DE" and "D" or nil
         return row
     end,
 })
+
+local function untrackedQuestReagent(item,facts,ctx)
+    local quests=facts and facts.quests
+    -- ItemTree only supplies keepUpTo here when removing quest uses from
+    -- its score would remove its Keep. A recipe in its catalogue can coexist.
+    if item.classID~=7 or item.quest or item.questUse or not quests or not quests.keepUpTo
+        or not BS.questNeeds or not BS.questNeeds.logKnown or #(quests.needs or {})==0
+        or #(quests.starts or {})>0 then return false end
+    for _,id in ipairs(quests.needs) do
+        if BS.questNeeds.active[id] or (BS.questNeeds.zygorQuests and BS.questNeeds.zygorQuests[id]) then return false end
+    end
+    return not BS.FutureQuestReason(item,facts,ctx)
+end
 
 BS.RegisterEvaluator("practical", {
     label = "Practical / ItemTree facts",
@@ -133,10 +160,14 @@ BS.RegisterEvaluator("practical", {
         end
         local keep = row.facts and row.facts.keep
         local gear = keep and keep.gear
-        if row.letter ~= "K" or not gear or keep.always or (keep.action and keep.action.now)
+        if row.letter ~= "K" or keep.always or (keep.action and keep.action.now)
             or (keep.bag and keep.bag.keep) or (keep.stock and keep.stock.every) then return row end
+        local questOnly=untrackedQuestReagent(item,row.facts,ctx)
+        if not gear and not questOnly then return row end
         local usable
-        if type(item.requiredLevel) == "number" and item.requiredLevel > UnitLevel("player") then
+        if questOnly then
+            usable=false
+        elseif type(item.requiredLevel) == "number" and item.requiredLevel > UnitLevel("player") then
             usable = false
         elseif C_Item and C_Item.IsUsableItem and not InCombatLockdown() then
             local ok, value = pcall(C_Item.IsUsableItem, item.link or item.id)
@@ -145,7 +176,7 @@ BS.RegisterEvaluator("practical", {
         if usable == false then
             row.protectedByProvider = nil
             row.verdict, row.letter = "Review", nil
-            row.reason = "Not usable now; future training or levels do not create an automatic Keep."
+            row.reason = questOnly and "No tracked quest needs this reagent." or "Not usable now; future training or levels do not create an automatic Keep."
             if row.vendor and row.vendor > 0 then
                 row.verdict, row.letter = "Vendor", "V"
                 row.loss, row.unknown, row.priceSource = row.vendor, false, "Vendor"
@@ -157,7 +188,8 @@ BS.RegisterEvaluator("practical", {
                 row.verdict, row.letter = "AH", "A"
                 row.loss, row.unknown = price.copper * item.count, false
                 row.priceSource = price.source or "ItemTree auction quote"
-                row.reason = "Not usable now; future training is not a Keep. ItemTree quotes an auction value."
+                row.reason = questOnly and "No tracked quest needs this reagent. ItemTree quotes an auction value." or
+                    "Not usable now; future training is not a Keep. ItemTree quotes an auction value."
             end
         end
         return row
@@ -171,7 +203,7 @@ function BS.EvaluateUsingProvider(item, ctx, cfg, facts)
         item.quest, item.retiredQuest = false, true
     end
     local provider = BS.providers[BS.ActiveEvaluator()]
-    -- A missing chosen provider stays unknown; never silently switches evaluator.
+    -- Explicitly selected providers stay unknown if unavailable.
     local row = provider and provider.Evaluate(item, ctx, cfg, facts) or
         {item=item, count=item.count, verdict="Review", unknown=true, loss=0,
             reason="The selected evaluator is unavailable.", quote={}}
@@ -220,6 +252,8 @@ function BS.BadgeLetter(facts, info, bag, slot, supportsMailBadge)
     -- Native quest/tool protections and manual keeps use this same final answer.
     if BS.initialized then
         if BS.char.ignored[id] then return "K" end
+        local plan=BS.BankPlanner and BS.BankPlanner.Lookup(bag,slot,id,info.hyperlink,info.stackCount)
+        if plan then return plan.letter=="M" and not supportsMailBadge and "K" or plan.letter end
         local exact = bag~=nil and slot~=nil and BS.bySlot and BS.bySlot[bag..":"..slot]
         local candidates = bag~=nil and slot~=nil and (exact and {exact} or {}) or BS.rows or {}
         for _, row in ipairs(candidates) do
