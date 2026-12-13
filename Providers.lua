@@ -163,6 +163,12 @@ BS.RegisterEvaluator("practical", {
         if row.letter ~= "K" or keep.always or (keep.action and keep.action.now)
             or (keep.bag and keep.bag.keep) or (keep.stock and keep.stock.every) then return row end
         local questOnly=untrackedQuestReagent(item,row.facts,ctx)
+        -- A weapon or armor piece can be a turn-in even when it cannot be equipped.
+        if gear and (item.classID==2 or item.classID==4) then
+            local quests = row.facts.quests
+            if (quests and (quests.keepUpTo or 0)>0) or
+                (keep.upToParts and (keep.upToParts.quests or 0)>0) then return row end
+        end
         if not gear and not questOnly then return row end
         local usable
         if questOnly then
@@ -217,6 +223,11 @@ function BS.EvaluateUsingProvider(item, ctx, cfg, facts)
     elseif BS.IsQuestKept(item, cfg, ctx.releasedQuestKeeps) then
         row.verdict, row.letter, row.questKeep = "Keep", "K", true
         row.reason = item.questUse and ("Quest reserve: " .. item.questUse.text) or "Quest item: protected."
+    elseif item.id==255663 and BS.ConfiguredEvaluator()=="practical" and GetInstanceInfo
+        and select(8,GetInstanceInfo())==2991 and not (ctx.banked and ctx.banked[item.id])
+        and not (facts and facts.keep and (facts.keep.never or facts.keep.off)) then
+        row.verdict,row.letter,row.supplyReserve,row.protectedByProvider="Keep","K",true,true
+        row.reason="Windstones are local currency and restore health and mana on Zephras Isle."
     end
     if BS.ApplyBankDecision then BS.ApplyBankDecision(row,item,ctx) end
     -- The user's explicit release is final, including quest/tool/supply/bank keeps.

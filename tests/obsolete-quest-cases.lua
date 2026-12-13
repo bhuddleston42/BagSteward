@@ -82,6 +82,11 @@ return function(BS,check,source)
     local frame={label={SetText=function(self,text)self.text=text end}}
     check(callback(frame,{itemID=900,itemLink='item:900',guid='obsolete-fixture',itemLocation={bagID=0,slotIndex=1}}) and frame.label.text==BS.BadgeText(zero),'real Baganator corner callback paints the shared X badge')
     check(not callback(frame,{itemID=901,itemLocation={bagID=0,slotIndex=1}}),'recycled Baganator slot cannot retain X for another item')
+    for _,letter in ipairs({false,'?'}) do
+        BS.bySlot['0:1']={item=zero.item,verdict='Review',letter=letter or nil}
+        check(not callback(frame,{itemID=900,itemLocation={bagID=0,slotIndex=1}}),'a review without an action leaves the bag corner empty')
+    end
+    BS.bySlot['0:1']=zero
     local liveFacts=facts()
     BS.ReadItem=function()return item()end;BS.ReadCarriedItems=function()return {item()}end
     BS.BuildSupplyContext=function()end;BS.RebuildQuestNeeds=function()end;BS.ItemTreeFacts=function()return liveFacts end
