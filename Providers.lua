@@ -253,6 +253,7 @@ function BS.BadgeLetter(facts, info, bag, slot, supportsMailBadge)
     if BS.initialized then
         if BS.char.ignored[id] then return "K" end
         local plan=BS.BankPlanner and BS.BankPlanner.Lookup(bag,slot,id,info.hyperlink,info.stackCount)
+        if plan and plan.letter=="?" then return nil end
         if plan then return plan.letter=="M" and not supportsMailBadge and "K" or plan.letter end
         local exact = bag~=nil and slot~=nil and BS.bySlot and BS.bySlot[bag..":"..slot]
         local candidates = bag~=nil and slot~=nil and (exact and {exact} or {}) or BS.rows or {}

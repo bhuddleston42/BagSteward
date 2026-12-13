@@ -30,6 +30,7 @@ function BS.RegisterBaganator()
             if not row or row.item.id ~= details.itemID or
                 (details.itemLink and row.item.link ~= details.itemLink) or
                 (details.guid and row.item.guid and details.guid ~= row.item.guid) then return false end
+            if (row.letter or BS.marks[row.verdict])=="?" then return false end
             frame.label:SetText(BS.BadgeText(row))
             return true
         end,
@@ -59,6 +60,7 @@ function BS.RegisterIntegrations()
         BS.broker = ldb:NewDataObject("BagSteward", {
             type = "data source", label = "Bag Steward", text = "Scanning bags", icon = 133784,
             OnClick = function(_, button)
+                if button=="LeftButton" and IsAltKeyDown() then BS.OpenBankPlan(); return end
                 if BS.QuickItemClick(BS.ranked[1],button) then return
                 elseif button == "RightButton" then BS.OpenOptions()
                 elseif button == "LeftButton" then BS.ToggleReview() end
@@ -81,6 +83,7 @@ function BS.RegisterIntegrations()
                 t:AddLine("Ctrl+D or left click: Make room | Shift-left: confirmed drop", 0.6,1,0.6)
                 t:AddLine("Right: settings  |  Ctrl-right: keep/unkeep candidate", 0.6,1,0.6)
                 t:AddLine("Ctrl-left: sell candidate at vendor (confirmation by default)",0.6,1,0.6)
+                t:AddLine("Alt-left: Bank Plan  |  /bstew bank",0.6,1,0.6)
                 t:AddLine("Enable text in your LDB display for candidate and stack value.", 0.8,0.8,0.8)
             end,
         })

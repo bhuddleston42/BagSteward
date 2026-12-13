@@ -34,13 +34,13 @@ return function(BS,check)
     check(BS.BadgeLetter(one.supplyFacts,{itemID=one.id,hyperlink=one.link},0,1,true)=="M"
         and BS.ProviderDetail(row(2)):find("Weaver Kal",1,true),"bag badge and details share the recommendation")
     check(BS.BadgeLetter(one.supplyFacts,{itemID=one.id,hyperlink=one.link},0,1)=="K","old letter-only companion safely receives Keep")
-    check(BS.BadgeText(row(1)):find("Mail-Icon",1,true),"review badge renders native mail art")
+    check(BS.BadgeText(row(1))==BS.Color("M","Send to alt"),"review badge shows M for mail")
     local paint
     Baganator={API={RegisterCornerWidget=function(_,_,fn)paint=fn end}}
     BS.bagRegistered=nil;BS.RegisterBaganator()
     local widget={label={SetText=function(self,text)self.text=text end}}
     check(paint(widget,{itemID=one.id,itemLocation={bagID=0,slotIndex=1},guid=one.guid})
-        and widget.label.text:find("Mail-Icon",1,true),"Baganator paints the mail envelope on the reserved copy")
+        and widget.label.text==BS.Color("M","Send to alt"),"Baganator paints M on the reserved copy")
     check(not paint(widget,{itemID=one.id,itemLocation={bagID=0,slotIndex=1},guid="recycled"}),"Baganator refuses a stale slot identity")
     Baganator=nil
     check(BS.CanMailAltBag(one,assigned),"recheck validates specifically promised recipient")

@@ -1,0 +1,5 @@
+Bank Plan profession data
+
+Profession ranks and reagent counts use the Forever client DB2 tables for build 1.60.1.71346. Training and item acquisition data use the SkillUpForever export for the same build. Its trainer data credits CMaNGOS classic-db (commit 22b51464f1625f6ef6275771de1f5466c6f5d19e, GPL-3.0), matched to Forever spell data.
+https://github.com/cmangos/classic-db
+https://wago.tools/db2/SkillLineAbility

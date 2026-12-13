@@ -20,14 +20,15 @@ local function refresh()
     frame.gaps:SetText(P.acceptGaps and "Restore cautious advice" or "Use incomplete records")
     frame.switch:SetText(slotView and "Show all stacks" or "Free bank slots")
     local rows=plan and (slotView and plan.freeable or plan.rows) or {}
-    local count=slotView and math.min(#rows,cfg.slots) or #rows
+    local count=#rows
     page=math.max(1,math.min(page,math.ceil(count/pageSize)))
     frame.pages:SetText(page.." / "..math.max(1,math.ceil(count/pageSize)))
     frame.prev:SetEnabled(page>1); frame.next:SetEnabled(page*pageSize<count)
     if not plan then
         frame.status:SetText("Auto follows Mail Steward’s bank alt. Choose On to plan for this character.")
-    elseif slotView then
-        frame.status:SetText(("Can free %d of %d requested bank slots. Each listed stack frees one."):format(count,cfg.slots))
+    elseif plan.freeNow then
+        frame.status:SetText(("%s%d free now  •  %d after plan  •  goal %d"):format(
+            plan.cached and "Last bank visit: " or "",plan.freeNow,math.max(0,plan.freeAfter),cfg.slots))
     else
         frame.status:SetText(("%d faction characters  •  %s  •  %d records to check"):format(
             plan.alts,plan.hasBank and "Bags and personal bank" or "Bags only — visit your bank",#plan.gaps))
@@ -58,6 +59,10 @@ local function refresh()
         (count>0 and "Select a stack for quantities, prices and reserve details." or "")
     if plan and #plan.gaps>0 then detail=detail.."\n\nMissing or older than seven days\n"..table.concat(plan.gaps,"\n") end
     if plan then detail=detail.."\n\nFaction roster\n"..table.concat(plan.names,", ") end
+    if plan and not active and plan.steps then
+        detail="Bank targets\n"..table.concat(plan.targets or {},"\n")..
+            "\n\nProfession training plans\n"..table.concat(plan.steps,"\n").."\n\n"..detail
+    end
     frame.detail:SetText(detail)
     frame.content:SetHeight(math.max(132,frame.detail:GetStringHeight()+8))
 end
@@ -77,13 +82,13 @@ function BS.OpenBankPlan()
         frame.switch=ui.Button(frame,"Free bank slots",146,160,-46,function()
             slotView=not slotView; selected=nil; page=1; refresh()
         end)
-        ui.Text(frame,"GameFontHighlight",322,-51,70,"Slot goal")
+        ui.Text(frame,"GameFontHighlight",322,-51,70,"Free slots")
         frame.goal=numberBox(frame,389,-46)
         local function saveGoal()
             local cfg=P.Settings()
-            cfg.slots=math.max(1,math.min(100,math.floor(tonumber(frame.goal:GetText()) or 5)))
+            cfg.slots=math.max(0,math.min(100,math.floor(tonumber(frame.goal:GetText()) or 5)))
             frame.goal:SetText(tostring(cfg.slots)); frame.goal:ClearFocus()
-            slotView=true; page=1; refresh()
+            slotView=true; page=1; BS.Scan(); refresh()
         end
         frame.goal:SetScript("OnEnterPressed",saveGoal)
         ui.Button(frame,"Find slots",118,460,-46,saveGoal)
@@ -132,12 +137,50 @@ function BS.OpenBankPlan()
     frame:Show(); BS.Scan(); refresh()
 end
 
+local bankViews={}
+local watchedSkins
+
+local function attachToBankView(view)
+    launcher:SetParent(view)
+    launcher:ClearAllPoints()
+    launcher:SetPoint("BOTTOMRIGHT",view,"TOPRIGHT",-4,2)
+    launcher:Show()
+end
+
+local function watchBank(view)
+    if not view or bankViews[view] then return end
+    bankViews[view]=true
+    view:HookScript("OnShow",function(self)
+        if P.atBank and launcher then attachToBankView(self) end
+    end)
+    if P.atBank and launcher and view:IsVisible() then attachToBankView(view) end
+end
+
+local function registerBankView(entry)
+    if entry.regionType~="ButtonFrame" then return end
+    for _,tag in ipairs(entry.tags or {}) do
+        if tag=="bank" then watchBank(entry.region); return end
+    end
+end
+
 function P.BankButton(open)
     if not open then if launcher then launcher:Hide() end; return end
     if not launcher then
         launcher=BS.BankWidgets.Button(UIParent,"Bank Plan",118,0,0,BS.OpenBankPlan)
         launcher:SetFrameStrata("DIALOG"); launcher:SetClampedToScreen(true)
     end
+    local skins=Baganator and Baganator.API and Baganator.API.Skins
+    watchBank(DaylightUIBank)
+    watchBank(EUI_BankFrame)
+    if skins and skins~=watchedSkins and skins.GetAllFrames and skins.RegisterListener then
+        watchedSkins=skins
+        skins.RegisterListener(registerBankView)
+        for _,entry in ipairs(skins.GetAllFrames()) do registerBankView(entry) end
+    end
+    for view in pairs(bankViews) do
+        if view:IsVisible() then attachToBankView(view); return end
+    end
+    launcher:SetParent(UIParent)
     launcher:ClearAllPoints()
     if BankFrame and BankFrame:IsVisible() then launcher:SetPoint("TOPLEFT",BankFrame,"TOPRIGHT",4,-24)
     else launcher:SetPoint("TOP",UIParent,"TOP",0,-60) end

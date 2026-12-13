@@ -74,7 +74,7 @@ function BS.ReadItem(bag, slot)
     local item = {
         bag = bag, slot = slot, id = raw.itemID, link = link, count = raw.stackCount or 1,
         icon = raw.iconFileID, name = info[1] or ("Item " .. raw.itemID),
-        loaded = info[1] ~= nil, vendor = info[11], quality = info[3] or raw.quality,
+        loaded = info[1] ~= nil, vendor = info[11], maxStack = info[8], quality = info[3] or raw.quality,
         level = info[4], requiredLevel = info[5], classID = info[12], subClassID = info[13],
         equipLoc = info[9], bound = bound, locked = raw.isLocked, guid = guid,
         special = SpecialtyBag(bag, family), bagFamily = family, noValue = raw.hasNoValue, quest = quest,
@@ -540,6 +540,7 @@ SlashCmdList.BAGSTEWARD = function(input)
     cmd = (cmd or ""):lower()
     if cmd == "options" then BS.OpenOptions()
     elseif cmd == "quests" or cmd == "leftovers" then BS.OpenReview("manual",false); BS.SetReviewFilter("Quest leftovers")
+    elseif cmd == "bank" or cmd == "bankplan" then BS.OpenBankPlan()
     elseif cmd == "mail" then BS.OpenReview("manual",false); BS.SetReviewFilter("Send to alt")
     elseif cmd == "refresh" then BS.ClearPrices(); BS.Scan(); BS.Print("Prices and bags refreshed.")
     elseif cmd == "restore" then

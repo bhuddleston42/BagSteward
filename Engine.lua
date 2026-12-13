@@ -15,7 +15,8 @@ BS.colors = {AH = "ff77bbff", Vendor = "ffffcc66", DE = "ffc68cff",
 BS.marks = {AH = "A", Vendor = "V", DE = "D", Keep = "K", Bank = "B", Review = "?", Discard = "X"}
 BS.colors["Send to alt"],BS.marks["Send to alt"]="ff95e6e0","M"
 function BS.BadgeSymbol(letter)
-    return letter=="M" and "|TInterface\\MailFrame\\Mail-Icon:12:12|t" or letter
+    -- Keep one readable letter per route across bag displays.
+    return letter
 end
 
 function BS.IsDisenchantGear(item)

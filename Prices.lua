@@ -57,7 +57,7 @@ function BS.GetQuote(item)
     end
     local q = BS.Copy(cached)
     -- A deposit is slot/count specific: do NOT cache it by item link.
-    if not item.bound and BS.atAH and C_AuctionHouse and ItemLocation then
+    if item.bag~=nil and item.slot~=nil and not item.bound and BS.atAH and C_AuctionHouse and ItemLocation then
         local location = ItemLocation:CreateFromBagAndSlot(item.bag, item.slot)
         local commodity = C_AuctionHouse.GetItemCommodityStatus and
             Call(C_AuctionHouse.GetItemCommodityStatus, location)

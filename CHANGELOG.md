@@ -1,3 +1,9 @@
+## 0.6.0
+
+- Bank Plan projects training beyond the current profession cap, credits materials alts already own, and weighs later crafts against replacement prices and available slots. Explicit orders take priority.
+- Select a stack in Bank Plan to see the planned reserve and any surplus. Open it at the bank, with Alt-left-click on the Bag Steward broker, or with `/bstew bank`.
+- A recipe an alt can learn now gets an M badge naming a recipient in the plan details. Mail Steward 1.7.1 can address it to that learner.
+
 ## 0.5.0
 
 - Plan how much the bank alt should reserve for trained professions. Review surplus for auction or vendor and check upcoming guide steps when deciding which quest materials to keep.

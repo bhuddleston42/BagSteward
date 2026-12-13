@@ -16,9 +16,15 @@ The Practical evaluator uses ItemTree facts with your current quests, profession
 
 Auction advice uses a configurable minimum gain; an item below your threshold is not marked A. Bag Steward, Mail Steward, and the Daylight Steward Badges companion can share this same evaluator.
 
+## Bank Plan
+
+On your bank alt, open **Bank Plan** at the bank, Alt-left-click the Bag Steward broker, or type `/bstew bank`. Select a stack to see who needs it, how much to reserve, and how much you can sell. A **B** can cover part of a stack. An **M** on a recipe means a specific alt can learn it now. Withdraw that copy to see the recipient at the mailbox with Mail Steward 1.7.1 or later.
+
+Training forecasts use recorded professions, recipes, inventory, and Forever recipe data. Later crafts compete for space using their expected use and replacement cost. Orders have priority. An optional craft that requires a pattern is identified in the details.
+
 ## Stay in control
 
-With Alt Steward enabled, Practical checks transferable equipment and spare general-purpose bags against your alts' recorded gear on the same realm and faction. An envelope marks **Send to alt**. Open `/bs mail` to see the recipient and why the item helps. Equipment comparisons use the recipient's eligible slots. A bag recommendation shows how many slots they gain. Gear reserved for the sender, including items in saved equipment sets, stays out of alt mail.
+With Alt Steward enabled, Practical checks transferable equipment and spare general-purpose bags against your alts' recorded gear on the same realm and faction. An **M** marks **Send to alt**. Open `/bs mail` to see the recipient and why the item helps. Equipment comparisons use the recipient's eligible slots. A bag recommendation shows how many slots they gain. Gear reserved for the sender, including items in saved equipment sets, stays out of alt mail.
 
 Right-click a recommendation and choose **Keep this item here** to take that copy out of outgoing mail. It stays in the filter so you can restore it. When the game cannot identify individual copies, the menu offers an all-copies choice. Mail Steward can send the selected upgrades directly to those alts.
 

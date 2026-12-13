@@ -161,7 +161,7 @@ function BS.IsAltBagExcluded(item)
     return BS.char.altMailExclusions[identity]==true
 end
 function BS.AltUpgrade(row)
-    return row and (row.altBagUpgrade or row.altEquipmentUpgrade)
+    return row and (row.altBagUpgrade or row.altEquipmentUpgrade or row.altRecipe)
 end
 
 function BS.SetAltBagExcluded(row,exclude)
