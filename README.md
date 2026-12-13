@@ -8,10 +8,15 @@ Click the Bag Steward minimap icon or type `/bstew` to open **Make room**. Choos
 
 ## What the letters mean
 
-- **K** keeps the item in your bags. **B** sets it aside for the bank or bank alt. A bank reserve can cover just part of a stack.
-- **M** means **Send to alt**. With Alt Steward’s records, Bag Steward can name someone who gains bag slots, can use a gear upgrade, or can learn a banked recipe. Open **Send to alt** with `/bstew mail` to see the recipient for a carried item.
-- **A** recommends the auction house. **V** recommends a vendor. **D** recommends disenchanting eligible gear when the expected materials are worth more than selling it.
-- **X** flags discard advice, including obsolete quest items. Open **Details** to see the reason. Baganator leaves the corner blank when the only advice is **Review**.
+- **K** Keep this item in your bags.
+- **B** Store it in your bank or send it to your bank alt. You may only need to bank part of the stack.
+- **M** Mail it to an alt who can use it. Open **Send to alt** (`/bstew mail`) to see who needs the bag, gear, or recipe.
+- **A** List it on the auction house.
+- **V** Sell it to a vendor.
+- **D** Disenchant it. The materials are expected to be worth more than the gear would sell for.
+- **X** Discard this item. Open **Details** to see why.
+
+Baganator leaves the badge blank when a stack needs review.
 
 <a id="bank-plan"></a>
 
