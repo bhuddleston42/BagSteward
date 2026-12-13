@@ -4,6 +4,20 @@ A calmer way to answer “what can leave my bags?” in **WoW Forever**. Review 
 
 ![Stack recommendations and values in the Daylight bag review](https://media.forgecdn.net/attachments/2352/727/bag-review-png.png)
 
+<a id="bank-plan"></a>
+
+## What’s worth a slot in your bank?
+
+You’ve got 33 Ruined Leather Scraps. Your leatherworker needs 27 for the next few skill points and already has 5. Bank Plan can show you exactly what to do with that stack: save 22 and sell the other 11. If you already have the finished Light Leather, those scraps can go, too.
+
+Bag Steward uses the professions and supplies Alt Steward has recorded across your characters. Explicit orders come first. The next training step carries more weight than a craft fifty skill points away. When space gets tight, the plan also considers what each material would cost to replace.
+
+Recipes have a destination, too. An **M** on a recipe means one of your alts can learn it now. Withdraw it, open **Alt deliveries** in Mail Steward, and the right character is already picked.
+
+On your bank alt, click **Bank Plan** at the bank or type `/bstew bank`. Select any stack to see who needs it, how much to save, and what you can sell.
+
+You can also open Bank Plan by Alt-left-clicking the Bag Steward broker. A **B** can cover part of a stack. The details identify optional crafts that require a pattern. Recipe deliveries require Mail Steward 1.7.1 or later.
+
 ## Why we recommend ItemTree
 
 Bag Steward works on its own, but we really recommend installing **Rockjaw Bonesnapper Co’s excellent [ItemTree](https://www.curseforge.com/wow/addons/itemtree)**. It makes Bag Steward’s recommendations a lot smarter. Take a six-slot bag. Is it an upgrade you should equip, or a spare you could use in the bank? ItemTree helps Bag Steward tell the difference and mark it **Keep** or **Bank**.
@@ -15,12 +29,6 @@ ItemTree is worth exploring in its own right. Start with a stack of Linen Cloth,
 The Practical evaluator uses ItemTree facts with your current quests, professions, available supplies, and storage needs. Your only usable food is useful even when it is a tier below you. Surplus supplies and useful future quest, recipe, or Faire items can belong in the bank. Completed quest leftovers lose obsolete quest protection when completion data confirms it. A separate reserve keeps a whole stack your current hunter pet can eat, even when it is a low-tier or buff food for your character. Working food-buff stock stays carried too, using ItemTree’s class suitability and comparisons with usable buffs already in your bags.
 
 Auction advice uses a configurable minimum gain; an item below your threshold is not marked A. Bag Steward, Mail Steward, and the Daylight Steward Badges companion can share this same evaluator.
-
-## Bank Plan
-
-On your bank alt, open **Bank Plan** at the bank, Alt-left-click the Bag Steward broker, or type `/bstew bank`. Select a stack to see who needs it, how much to reserve, and how much you can sell. A **B** can cover part of a stack. An **M** on a recipe means a specific alt can learn it now. Withdraw that copy to see the recipient at the mailbox with Mail Steward 1.7.1 or later.
-
-Training forecasts use recorded professions, recipes, inventory, and Forever recipe data. Later crafts compete for space using their expected use and replacement cost. Orders have priority. An optional craft that requires a pattern is identified in the details.
 
 ## Stay in control
 
