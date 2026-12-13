@@ -1,3 +1,9 @@
+## 0.6.1
+
+- Open Triage keeps from the bag review or with /bstew triage to see why each stack is held and change its advice.
+- Ctrl-click offers to sell a stack at a merchant. Ctrl-Shift-click sells it immediately after checking the stack and merchant.
+- Leave loot recommendations use amber, and alt mail uses a readable M.
+
 ## 0.6.0
 
 - Bank Plan projects training beyond the current profession cap, credits materials alts already own, and weighs later crafts against replacement prices and available slots. Explicit orders take priority.

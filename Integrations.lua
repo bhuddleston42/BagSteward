@@ -82,7 +82,7 @@ function BS.RegisterIntegrations()
                 t:AddLine("Unknowns sort last. Drag the minimap button to move it.", 0.8,0.8,0.8)
                 t:AddLine("Ctrl+D or left click: Make room | Shift-left: confirmed drop", 0.6,1,0.6)
                 t:AddLine("Right: settings  |  Ctrl-right: keep/unkeep candidate", 0.6,1,0.6)
-                t:AddLine("Ctrl-left: sell candidate at vendor (confirmation by default)",0.6,1,0.6)
+                t:AddLine("Ctrl-left: sell at vendor | Ctrl-Shift-left: sell without prompting",0.6,1,0.6)
                 t:AddLine("Alt-left: Bank Plan  |  /bstew bank",0.6,1,0.6)
                 t:AddLine("Enable text in your LDB display for candidate and stack value.", 0.8,0.8,0.8)
             end,

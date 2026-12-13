@@ -1,6 +1,6 @@
 local _, BS = ...
 local rowHeight, pageSize, maxRows = 29, 7, 12
-local filters = {"All", "Vendor", "Discard", "AH", "DE", "Keep", "Bank", "Send to alt", "Manual", "Review", "Quest leftovers"}
+local filters = {"All", "Triage keeps", "Vendor", "Discard", "AH", "DE", "Keep", "Bank", "Send to alt", "Manual", "Review", "Quest leftovers"}
 local fonts = {
     GameFontNormalLarge={"head","TITLE"}, GameFontNormal={"body","TITLE"},
     GameFontNormalSmall={"small","LABEL"}, GameFontHighlight={"body","TEXT"},
@@ -344,7 +344,17 @@ function BS.SetReviewSort(key)
     BS.selected,BS.absentSelected,BS.notice=nil,nil,nil
     BS.UpdateReview()
 end
+local function KeepReason(row)
+    if row.ignored then return "Your keep" end
+    if row.altMailExcluded then return "Kept here" end
+    if row.questKeep then return "Quest" end
+    if row.protectedTool then return "Profession tool" end
+    if row.supplyReserve then return "Supplies" end
+    return row.reason or "Keep"
+end
+
 local function SortValue(row,key)
+    if key=="reason" and BS.filter=="Triage keeps" and not BS.char.expandedReview then return KeepReason(row):lower() end
     if key=="name" then return (row.item.name or ""):lower() end
     if key=="count" then return row.item.count or row.count or 0 end
     if key=="route" then return (row.verdict or ""):lower() end
@@ -362,6 +372,7 @@ function BS.VisibleRows()
     local rows = {}
     for _, row in ipairs(BS.rows) do
         if BS.filter == "All" or row.verdict == BS.filter or
+            (BS.filter=="Triage keeps" and row.verdict=="Keep") or
             (BS.filter=="Quest leftovers" and row.questClutter) or
             (BS.filter=="Keep" and BS.IsKept(row)) or
             (BS.filter=="Send to alt" and row.altMailExcluded) or
@@ -419,7 +430,7 @@ function BS.SetReviewFilter(filter)
     if not valid then return end
     BS.filter,BS.page=filter,1
     BS.selected,BS.absentSelected,BS.notice=nil,nil,nil
-    BS.UpdateReview()
+    BS.ApplyReviewLayout()
 end
 function BS.SearchItem(row)
     local api=Auctionator and Auctionator.API and Auctionator.API.v1
@@ -558,10 +569,19 @@ function BS.ShowTools(owner)
         root:CreateButton("Settings",function()BS.OpenOptions()end)
         root:CreateTitle("Mouse controls")
         root:CreateTitle("Ctrl-left: sell at vendor")
+        root:CreateTitle("Ctrl-Shift-left: sell without prompting")
         root:CreateTitle("Ctrl-right: keep/unkeep / Shift-left: drop")
         root:CreateTitle("Right-click a row for all actions")
     end)
 end
+local function TriageAction(key)
+    local row=Selected()
+    if BS.filter~="Triage keeps" or not row or row.verdict~="Keep" then return end
+    if key=="keep" and row.altMailExcluded then key="altMail" end
+    local action=BS.GetItemActions(row)[key]
+    if action.enabled and action.visible~=false then action.run() end
+end
+
 function BS.UpdateReview()
     local f=BS.review
     if not f or not f:IsShown() then return end
@@ -572,13 +592,32 @@ function BS.UpdateReview()
     f.filterDropdown.refreshChoice()
     f.pager:SetText(string.format("Page %d / %d",BS.page,pages))
     local selected=Selected()
+    local triage=BS.filter=="Triage keeps"
     local wide=BS.char.expandedReview
+    if triage and selected then
+        local onPage=false
+        for i=(BS.page-1)*pageSize+1,math.min(BS.page*pageSize,#rows) do
+            if rows[i]==selected then onPage=true;break end
+        end
+        if not onPage then BS.selected=nil;selected=nil end
+    end
+    f.triage:SetText(triage and "All items" or "Triage keeps")
+    if triage then
+        f.release:SetEnabled(selected~=nil)
+        f.release:SetText(selected and selected.altMailExcluded and "Allow alt mail" or "Release keep")
+        f.toBank:SetEnabled(selected~=nil and not selected.altMailExcluded)
+        f.inspect:SetEnabled(selected~=nil)
+        f.keepReason:SetText(selected and ((selected.item.name or "Item").."  ·  "..(selected.reason or "Keep"))
+            or (#rows==0 and "No carried stacks are marked Keep." or "Select a stack to see why it is kept."))
+    end
     local sort=BS.char.reviewSort
     for key,header in pairs(f.headers) do
         local label=sortLabels[key]
         if key=="name" and not wide then label="Item / stack" end
         if key=="vendor" and not wide then label=BS.filter=="Send to alt" and "Recipient" or "Value / stack" end
-        header:SetText(label..(sort and sort.key==key and (sort.descending and " v" or " ^") or ""))
+        if triage and not wide and key=="vendor" then label="Keep reason" end
+        local sortKey=triage and not wide and key=="vendor" and "reason" or key
+        header:SetText(label..(sort and sort.key==sortKey and (sort.descending and " v" or " ^") or ""))
     end
     for n,line in ipairs(f.lines) do
         local row=n<=pageSize and rows[(BS.page-1)*pageSize+n] or nil
@@ -590,7 +629,9 @@ function BS.UpdateReview()
             line.count:SetText(row.item.count or 0)
             line.verdict:SetText(BS.Color(row.verdict,row.verdict))
             line.badge.label:SetText(BS.BadgeText(row))
-            if not wide and BS.filter=="Send to alt" then
+            if triage and not wide then
+                line.vendor:SetText(KeepReason(row))
+            elseif not wide and BS.filter=="Send to alt" then
                 local upgrade=BS.AltUpgrade(row)
                 line.vendor:SetText(upgrade and upgrade.name or "Keep here")
             else line.vendor:SetText(BS.Money(wide and row.vendor or Value(row))) end
@@ -600,10 +641,11 @@ function BS.UpdateReview()
             line.highlight:SetColorTexture(.2,.4,.6,chosen and .5 or .04)
         else line:Hide() end
     end
-    f.footer:SetText(BS.notice or (BS.filter=="Send to alt" and
+    f.footer:SetText(BS.notice or (triage and (selected and selected.altMailExcluded and
+        "Allow alt mail restores the previous mailing advice." or "Release and bank choices apply to all copies on this character.")) or (BS.filter=="Send to alt" and
         "Right-click an item to keep it here or allow it to be mailed again.") or (BS.filter=="Quest leftovers" and
         "X = obsolete quest item; normal selling / Make room advice applies.\nReview others in Details; normal item protections still apply.") or
-        "Ctrl-left: sell · Ctrl-right: keep/unkeep · Shift-left: drop\nRight-click: all actions · Click headers: sort · Wheel: page")
+        "Ctrl-left: sell · Ctrl-Shift-left: sell now · Shift-left: drop\nCtrl-right: keep/unkeep · Right-click: all actions")
 end
 local function Place(region,x,y,width)
     region:ClearAllPoints();region:SetPoint("TOPLEFT",x,y)
@@ -616,9 +658,12 @@ function BS.ApplyReviewLayout()
     local first=((BS.page or 1)-1)*pageSize
     pageSize=wide and 12 or 7;BS.page=math.floor(first/pageSize)+1
     local width,height=wide and 1010 or 430,wide and 520 or 350
+    local triage=BS.filter=="Triage keeps"
+    if triage then height=height+82 end
     f:SetSize(width,height)
     f:SetScale(math.max(.55,math.min(1,(UIParent:GetWidth()-40)/width,(UIParent:GetHeight()-40)/height)))
-    f.title:SetText("Bag Steward");f.title:SetWidth(width-170)
+    f.title:SetText("Bag Steward");f.title:SetWidth(width-285)
+    Place(f.triage,width-257,-13,110)
     Place(f.expand,width-142,-13,100);f.expand:SetText(wide and "Compact" or "Expand")
     Place(f.filterDropdown,18,-43,150)
     Place(f.status,180,-51,width-250);f.status:SetWordWrap(false)
@@ -650,7 +695,16 @@ function BS.ApplyReviewLayout()
     local pagerY=wide and -450 or -284
     Place(f.prev,18,pagerY,30);Place(f.pager,62,pagerY-7,width-130)
     Place(f.next,width-48,pagerY,30)
-    Place(f.footer,18,wide and -485 or -318,width-36);f.footer:SetHeight(26)
+    local detailY=wide and -485 or -318
+    for _,widget in ipairs({f.keepReason,f.release,f.toBank,f.inspect}) do widget:SetShown(triage) end
+    if triage then
+        Place(f.keepReason,18,detailY,width-36)
+        f.keepReason:SetHeight(42)
+        Place(f.release,18,detailY-47,120)
+        Place(f.toBank,146,detailY-47,120)
+        Place(f.inspect,274,detailY-47,90)
+    end
+    Place(f.footer,18,detailY-(triage and 82 or 0),width-36);f.footer:SetHeight(26)
     BS.UpdateReview()
 end
 function BS.OpenReview(context,auto)
@@ -661,7 +715,7 @@ function BS.OpenReview(context,auto)
     BS.filter=context=="vendor" and "Vendor" or context=="ah" and "AH" or "All"
     BS.selected,BS.absentSelected,BS.notice=nil,nil,nil
     if BS.review:IsShown() then focusBagWindow(BS.review) end
-    BS.review:Show();BS.UpdateReview()
+    BS.review:Show();BS.ApplyReviewLayout()
 end
 function BS.ToggleReview()
     if BS.review:IsShown() then BS.review:Hide()
@@ -708,6 +762,14 @@ local function MakeReview()
         BS.char.expandedReview=not BS.char.expandedReview
         BS.selected,BS.absentSelected=nil,nil;BS.ApplyReviewLayout()
     end)
+    f.triage=Button(f,"Triage keeps",110,173,-13,function()
+        BS.SetReviewFilter(BS.filter=="Triage keeps" and "All" or "Triage keeps")
+    end)
+    f.keepReason=Text(f,"GameFontHighlightSmall",18,-318,394)
+    f.keepReason:SetJustifyV("TOP")
+    f.release=Button(f,"Release keep",120,18,0,function() TriageAction("keep") end)
+    f.toBank=Button(f,"Mark as Bank",120,146,0,function() TriageAction("bank") end)
+    f.inspect=Button(f,"Details",90,274,0,function() TriageAction("details") end)
     f.headers={}
     for key,label in pairs(sortLabels) do
         local column=key
@@ -719,7 +781,10 @@ local function MakeReview()
         header.SetText=function(self,text) self.label:SetText(text) end
         header.highlight=header:CreateTexture(nil,"HIGHLIGHT");header.highlight:SetAllPoints()
         header.highlight:SetColorTexture(.25,.5,.7,.2)
-        header:SetScript("OnClick",function() BS.SetReviewSort(column) end)
+        header:SetScript("OnClick",function()
+            local compactReason=BS.filter=="Triage keeps" and not BS.char.expandedReview and column=="vendor"
+            BS.SetReviewSort(compactReason and "reason" or column)
+        end)
         f.headers[key]=header
     end
     f.headers.vendor.label:SetJustifyH("RIGHT")
@@ -745,7 +810,7 @@ local function MakeReview()
         b.badge.label:SetAllPoints();b.badge.label:SetJustifyH("CENTER")
         b:SetScript("OnClick",function(self,button)
             if not self.row then return end
-            if BS.QuickItemClick(self.row,button) then return end
+            if BS.filter~="Triage keeps" and BS.QuickItemClick(self.row,button) then return end
             BS.notice=nil
             BS.absentSelected=self.row.absent and self.row.item.id or nil
             BS.selected=not self.row.absent and BS.Copy(self.row.item) or nil
@@ -772,7 +837,7 @@ local checkOptions = {
     {"autoVendor", "Open review at a vendor"},
     {"autoAH", "Open review at the auction house"},
     {"lootHelper", "Attach helper to loot frame when bags are full"},
-    {"bagMarks", "Show Baganator route letters (K/V/A/B/D/?)"},
+    {"bagMarks", "Show Bag Steward action badges in Baganator"},
     {"confirmDrop", "Confirm routine stack drops"},
     {"confirmSell", "Confirm selling a stack"},
     {"minimapButton", "Show minimap button (LibDBIcon)"},

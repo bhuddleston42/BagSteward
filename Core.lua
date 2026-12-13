@@ -306,10 +306,15 @@ function BS.QuickItemClick(row,button)
         if row and row.altMailExcluded then BS.SetAltBagExcluded(row,false)
         elseif row then BS.SetIgnored(row,not BS.IsKept(row)) end
         return true
+    elseif button=="LeftButton" and IsControlKeyDown() then
+        if IsShiftKeyDown() and row then
+            BS.ExecuteAction(row.item,true)
+        else
+            BS.RequestAction(row,true)
+        end
+        return true
     elseif button=="LeftButton" and IsShiftKeyDown() then
         BS.RequestAction(row,false);return true
-    elseif button=="LeftButton" and IsControlKeyDown() then
-        BS.RequestAction(row,true);return true
     end
     return false
 end
@@ -539,8 +544,9 @@ SlashCmdList.BAGSTEWARD = function(input)
     local cmd, arg = input:match("^(%S*)%s*(.-)%s*$")
     cmd = (cmd or ""):lower()
     if cmd == "options" then BS.OpenOptions()
-    elseif cmd == "quests" or cmd == "leftovers" then BS.OpenReview("manual",false); BS.SetReviewFilter("Quest leftovers")
     elseif cmd == "bank" or cmd == "bankplan" then BS.OpenBankPlan()
+    elseif cmd == "triage" then BS.OpenReview("manual",false); BS.SetReviewFilter("Triage keeps")
+    elseif cmd == "quests" or cmd == "leftovers" then BS.OpenReview("manual",false); BS.SetReviewFilter("Quest leftovers")
     elseif cmd == "mail" then BS.OpenReview("manual",false); BS.SetReviewFilter("Send to alt")
     elseif cmd == "refresh" then BS.ClearPrices(); BS.Scan(); BS.Print("Prices and bags refreshed.")
     elseif cmd == "restore" then
@@ -553,7 +559,7 @@ SlashCmdList.BAGSTEWARD = function(input)
             #BS.rows, BS.free or 0, BS.total or 0, Auctionator and "available" or "absent",
             TSM_API and "available" or "absent") .. " " .. (BS.questStatus or "Quest sources not scanned."))
     elseif cmd == "" then BS.ToggleReview()
-    else BS.Print("/bstew, mail, quests, options, refresh, status, restore <itemID>, resetposition. Keep filter lists ignores.") end
+    else BS.Print("/bstew, triage, bank, mail, quests, options, refresh, status, restore <itemID>, resetposition. Keep filter lists ignores.") end
 end
 
 -- BEGIN STEWARD SHORT COMMANDS 20261203

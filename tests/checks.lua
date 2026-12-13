@@ -197,7 +197,20 @@ do
 end
 check(row(2).verdict=="Vendor","hypothetical gun training does not keep the gun")
 check(row(3).verdict=="Keep","an actually usable upgrade is still kept")
+assert(loadfile((arg[2] or source.."/tests").."/keep-triage-cases.lua"))()(BS,check)
+assert(loadfile((arg[2] or source.."/tests").."/quick-sell-cases.lua"))()(BS,check)
 check(BS.BadgeLetter(facts[2],items[2])=="V","badge agrees about the untrained gun")
+do
+    local oldFacts, oldPrice = facts[2], itemData[2].price
+    itemData[2].price = 0
+    facts[2] = {known=true, keep={marked=true, gear={upgrade=false}, tags={"keep"}},
+        quests={keepUpTo=1, needs={12345}}}
+    BS.Scan()
+    check(row(2).letter=="K" and BS.IsProtected(row(2)) and BS.BadgeLetter(facts[2],items[2],0,2)=="K",
+        "a quest-required weapon stays Keep even without a sale price or the proficiency to equip it")
+    facts[2], itemData[2].price = oldFacts, oldPrice
+    BS.Scan()
+end
 check(BS.BadgeLetter(facts[3],items[3])=="K","badge agrees about the current upgrade")
 facts[2].keep.always=true;BS.Scan()
 check(row(2).verdict=="Keep","explicit ItemTree Always Keep overrides the practical gear rule")
@@ -637,7 +650,9 @@ local function checkRecommendationColor(button)
     local title=BS.loot.adviceTitle.textColor
     check(title[2]>title[1] and button.fill[2]>button.fill[1] and button.fill[4]==1,"recommended title and button both use green")
 end
-checkRecommendationColor(BS.loot.leave)
+local leaveTitle, leaveFill = BS.loot.adviceTitle.textColor, BS.loot.leave.fill
+check(leaveTitle[1]>leaveTitle[2] and leaveTitle[2]>leaveTitle[3] and
+    leaveFill[1]>leaveFill[2] and leaveFill[2]>leaveFill[3], "Leave loot heading and button use amber")
 local bagRow=BS.loot.row
 local savedReason,savedLetter=bagRow.reason,bagRow.letter
 local savedGain,savedThreshold=bagRow.auctionGain,bagRow.auctionThreshold

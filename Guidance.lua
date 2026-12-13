@@ -94,7 +94,7 @@ function BS.GuidanceAdvice(row, incoming, waiting)
     if difference<=0 then
         local why=difference==0 and "The two stacks have the same quoted value." or
             ("Your bag stack is worth "..BS.Money(-difference).." more.")
-        return why, "Leave loot", "positive", "leave"
+        return why, "Leave loot", "neutral", "leave"
     end
     return "The incoming stack is worth "..BS.Money(difference).." more.", "Drop stack and loot", "positive", "drop"
 end
@@ -181,8 +181,12 @@ end
 local function StyleControl(b,primary,quiet,enabled)
     b:SetEnabled(enabled)
     if primary and enabled then
-        b:SetBackdropColor(.09,.35,.29,1)
-        b:SetBackdropBorderColor(unpack(tones.positive))
+        if primary == tones.caution then
+            b:SetBackdropColor(.36,.23,.08,1)
+        else
+            b:SetBackdropColor(.09,.35,.29,1)
+        end
+        b:SetBackdropBorderColor(unpack(primary))
         b.caption:SetTextColor(1,1,1)
     elseif quiet then
         b:SetBackdropColor(0,0,0,0);b:SetBackdropBorderColor(0,0,0,0)
@@ -253,16 +257,17 @@ local function PaintGuidance(f,row,incoming,waiting)
     f.advicePanel:SetWidth(width-32)
     f.advicePanel:SetBackdropColor(.09,.12,.13,1)
     f.adviceTitle:SetText(action and ((alternative and "Selected item · " or "Recommended · ")..title) or title)
-    f.adviceTitle:SetTextColor(unpack(action and tones.positive or tones[tone]))
+    local accent = action=="leave" and tones.caution or tones.positive
+    f.adviceTitle:SetTextColor(unpack(action and accent or tones[tone]))
     f.adviceTitle:SetWidth(width-56)
     f.advice:SetTextColor(unpack(tone=="caution" and tones.caution or { .94,.94,.93 }))
     f.advice:SetText(body);f.advice:SetWidth(width-56)
     f.drop.caption:SetText((comparing and "Drop stack and loot" or "Drop stack")..(BS.db.confirmDrop and "…" or ""))
-    StyleControl(f.drop,action=="drop",false,canDrop)
+    StyleControl(f.drop,action=="drop" and accent,false,canDrop)
     StyleControl(f.keep,false,false,row~=nil)
-    StyleControl(f.leave,action=="leave",false,comparing and BS.lootOpen==true)
-    StyleControl(f.detailsButton,action=="details",true,row~=nil)
-    StyleControl(f.review,action=="review",true,true)
+    StyleControl(f.leave,action=="leave" and accent,false,comparing and BS.lootOpen==true)
+    StyleControl(f.detailsButton,action=="details" and accent,true,row~=nil)
+    StyleControl(f.review,action=="review" and accent,true,true)
     f.status:SetWidth(width-32);f.history:SetWidth(width-32);f.evaluator:SetWidth(width-32)
     f.evaluator:SetText((BS.providers[BS.ActiveEvaluator()] or {}).label or "Evaluator unavailable")
 end

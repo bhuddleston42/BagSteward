@@ -56,15 +56,16 @@ Open settings from the broker, the **…** menu in the bag review, or `/bstew op
 | `/bstew` | Make room |
 | `/bstew bank` | Bank Plan |
 | `/bstew mail` | Send to alt |
+| `/bstew triage` | Triage keeps |
 | `/bstew quests` | Quest leftovers |
 | `/bstew refresh` | Refresh prices and rescan bags |
 | `/bstew status` | Pricing and quest data sources |
 
 ### Reviewing and changing advice
 
-**Review all bags** lets you filter or sort stacks by item, route, quantity, or value. **Expand** shows the vendor, auction, and disenchant estimates side by side. Right-click a carried item for **Details**, **Keep item**, or **Mark as Bank**. **Kept items** includes automatic recommendations. **Your keeps** shows your explicit choices. Manual keeps apply to copies of that item on this character.
+**Review all bags** lets you filter or sort stacks by item, route, quantity, or value. **Expand** shows the vendor, auction, and disenchant estimates side by side. Right-click a carried item for **Details**, **Keep item**, or **Mark as Bank**. **Triage keeps** shows why you are holding each stack. **Kept items** includes automatic recommendations. **Your keeps** shows your explicit choices. Manual keeps apply to copies of that item on this character.
 
-At a merchant, use **Sell stack** on the item you want to sell. At the auction house, **Search AH** starts an exact-name search when Auctionator is available. An enchanter can choose **Disenchant item…** to review a specific piece of gear before casting. Bag Steward rechecks the stack when you act. Overriding a Keep to drop that stack requires confirmation.
+At a merchant, use **Sell stack** on the item you want to sell. Ctrl-click uses your sell confirmation setting. Ctrl-Shift-click sells the selected stack immediately. At the auction house, **Search AH** starts an exact-name search when Auctionator is available. An enchanter can choose **Disenchant item…** to review a specific piece of gear before casting. Bag Steward rechecks the stack when you act. Overriding a Keep to drop that stack requires confirmation.
 
 With Alt Steward, the gear and spare-bag checks compare transferable items with eligible characters on the same realm and faction. A bag recommendation shows the slot gain. Use the right-click keep-here option to take an upgrade out of outgoing mail. With Mail Steward you can review the named recipient at the mailbox before sending.
 
