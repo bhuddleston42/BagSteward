@@ -14,7 +14,7 @@ Click the Bag Steward minimap icon or type `/bstew` to open **Make room**. Choos
 - **A** List it on the auction house.
 - **V** Sell it to a vendor.
 - **D** Disenchant it. The materials are expected to be worth more than the gear would sell for.
-- **X** Discard this item. Open **Details** to see why.
+- **X** Leftover quest item. Sell it if a vendor will pay for it, or discard it when you need room. Open **Details** to see why.
 
 Baganator leaves the badge blank when a stack needs review.
 
