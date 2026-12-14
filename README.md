@@ -2,7 +2,7 @@
 
 Your bags are full and there’s still loot on the corpse. Bag Steward sets aside quest items and supplies you or your alts need, then compares the value of the cheapest stack you can spare with the new drop. Choose **Drop stack and loot** to make the swap. If your stack is worth more, Bag Steward recommends **Leave loot**.
 
-![Stack recommendations and values in the Daylight bag review](https://media.forgecdn.net/attachments/2352/727/bag-review-png.png)
+![With all 44 slots full, Bag Steward recommends dropping Dalaran Sharp worth 6 copper to loot Baron Longshore’s Head for a quest.](assets/make-room-baron-longshore.png)
 
 Click the Bag Steward minimap icon or type `/bstew` to open **Make room**. Choose **Review all bags** to browse your inventory. Right-click a stack and choose **Details** to see why it got its recommendation.
 
