@@ -3,7 +3,7 @@ time = function() return 1000000 end
 CreateFrame = function()
     return { RegisterEvent = function() end, SetScript = function() end }
 end
-for _, file in ipairs({"Engine", "BankRecipeRanks", "BankPlan", "BankPlanHost", "BankPlanUI"}) do
+for _, file in ipairs({"Engine", "BankRecipeRanks", "BankPlan", "BankPlanHost", "BankPlanUI", "PlanDetails"}) do
     assert(loadfile(file .. ".lua"))("BagSteward", BS)
 end
 local P=BS.BankPlanner
@@ -195,7 +195,7 @@ BS.GetQuote=function() return {ah=cost,confidence=1,age=0,source="Auctionator"} 
 local function sender()
     local row={item=item(2770,10,0,1),letter="B",verdict="Bank",bankKeep=true}
     BS.rows={row};BS.bySlot={["0:1"]=row};P.Refresh()
-    return row
+    return BS.bySlot["0:1"]
 end
 eq(sender().letter,"V","full designated bank changes sender B to vendor")
 cost=9000
@@ -206,11 +206,16 @@ orderByID[2770]=35
 eq(sender().letter,"B","orders consume capacity in bank")
 orderByID[2770]=24
 local partial=sender()
-eq(partial.verdict,"Review","mixed stack stays out of automatic mail")
-eq(partial.reason:find("bank 4",1,true)~=nil,true,"exact bank shortfall")
+eq(partial.letter,"B","split stack retains its actionable reserve badge")
+eq(partial.split and partial.bankUnits,4,"mixed stack carries exact bank allocation")
+eq(partial.extra,6,"sale recommendation applies only to excess units")
+eq(partial.reason:find("Bank 4",1,true)~=nil,true,"exact bank shortfall")
+eq(P.provenance.path,"sender","sender path recorded")
 orderByID[2770]=nil
 bank.bank.at=1
 eq(sender().letter,"B","stale bank cannot suppress a deposit")
+eq(P.provenance.path,"none","sender's stale bank is visibly distinguished from plan advice")
+eq(type(P.provenance.reason),"string","stale bank explains local decision")
 bank.bank.at=time()
 BS.char.banked[2770]=true
 eq(sender().letter,"B","manual bank choice wins")
@@ -236,6 +241,58 @@ orderByID[2770]=10
 eq(sender().letter,"B","new order outranks the cached competing material")
 orderByID[2770]=nil
 P.Demand,BS.GetQuote=originalDemand,originalQuote
+do
+    local peer=character("Player-42-external")
+    peer.name,peer.realm,peer.faction="Artisan","Realm","Alliance"
+    local otherPeer=character("Player-42-external-2")
+    otherPeer.name,otherPeer.realm,otherPeer.faction="Crafter","Realm","Alliance"
+    AltSteward.Characters=function() return {c,bank,peer,otherPeer} end
+    local id=777707
+    local originalBag,originalBank,originalConfig=bank.bags,bank.bank,cfg.bankPlanTargets[banker]
+    bank.bags,bank.bank={at=time(),items={}},{at=time(),items={}}
+    cfg.bankPlanTargets[banker]={}
+    BS.QueueScan=function() end
+    BS.IsAltBagExcluded=function() return false end
+    local function objective(who,n)
+        who.quests={at=time(),items={{id=77,title="A current request",objectives={
+            {type="item",itemID=id,required=n}}}}}
+    end
+    objective(peer,7)
+    local function stack(thing,n)
+        local row={item=item(thing,n,0,1),letter="V",verdict="Vendor"}
+        BS.rows={row};BS.bySlot={["0:1"]=row};P.Refresh()
+        return BS.bySlot["0:1"]
+    end
+    local transfer=stack(id,5)
+    eq(transfer.letter,"M","one confirmed material recipient on a non-banker")
+    eq(transfer.altMaterial.name,"Artisan","recipient comes from the active demand")
+    eq(BS.CanMailAltMaterial(transfer.item,transfer.altMaterial),true,"exact recipient and quantity revalidate")
+    objective(otherPeer,4)
+    eq(stack(id,5).letter,"B","shared demand stays centrally banked")
+    eq(not BS.CanMailAltMaterial(transfer.item,transfer.altMaterial),true,"stale transfer is rejected before dispatch")
+    otherPeer.quests={at=time(),items={}}
+    local mixed=stack(id,10)
+    eq(mixed.split and mixed.bankUnits,7,"oversized stack must be split before delivery")
+    eq(mixed.altMaterial,nil,"mixed stack is never offered to the mailbox")
+    BS.RecordMaterialDelivery(transfer.altMaterial)
+    eq(stack(id,5).altMaterial,nil,"confirmed mail prevents repeat delivery from another stack")
+    local pending=P.sender.requests[id][peer.guid]
+    eq(pending.shortfall,2,"mail in transit reduces demand and stored units by the same quantity")
+    eq(stack(id,2).letter,"M","can still send remaining recipient shortfall")
+    peer.bags={at=time()+1,items={{id=id,count=5}}}
+    eq(stack(id,2).letter,"M","received units are credited exactly once")
+    peer.bags={at=time()+2,items={}}
+    eq(stack(id,5).letter,"M","spent materials do not resurrect collected mail")
+    peer.skills={{line=185,name="Cooking",rank=75,maximum=150}}
+    peer.recipes={[185]={at=time(),items={}}}
+    local scroll=stack(728,1)
+    eq(scroll.altRecipe and scroll.altRecipe.name,"Artisan","direct recipe mail on non-banker")
+    eq(BS.CanMailAltRecipe(scroll.item,scroll.altRecipe),true,"recipe handoff rechecks recipient on non-banker")
+    peer.recipes[185].items={{id=2543}}
+    eq(BS.CanMailAltRecipe(scroll.item,scroll.altRecipe),false,"already learned recipe never mailed")
+    bank.bags,bank.bank,cfg.bankPlanTargets[banker]=originalBag,originalBank,originalConfig
+    AltSteward.Characters=function() return {c,bank,other} end
+end
 cfg.bankPlanTargets[banker]={floors={[2770]=20}}
 local id=player
 UnitGUID=function() return banker end
@@ -262,11 +319,18 @@ local function gearRow()
 end
 local gear=gearRow()
 P.Refresh()
+gear=BS.bySlot["0:2"]
 eq(gear.letter,"V","incomplete roster and no upgrade evidence retain normal equipment appraisal")
 eq(P.Lookup(0,2,12345,"item:12345",1).letter,gear.letter,"equipment badge agrees with review")
-gear.verdict,gear.letter,gear.altEquipmentUpgrade="Send to alt","M",{name="Recipient"}
+local recipient={name="Recipient",kind="equipment"}
+local base={item=gear.item,count=1,verdict="Vendor",letter="V"}
+local claim={kind="transfer",route="Send to alt",recipient=recipient,
+    fields={altEquipmentUpgrade=recipient},reason="Confirmed equipment upgrade"}
+gear=BS.ResolveStack(base,{claim})
+BS.rows,BS.bySlot={gear},{["0:2"]=gear}
 P.Refresh()
 eq(P.Lookup(0,2,12345,"item:12345",1).letter,"M","confirmed alt equipment upgrade still wins")
+eq(P.Lookup(0,2,12345,"item:12345",1).altEquipmentUpgrade.name,"Recipient","upgrade keeps its recipient")
 BS.rows,BS.bySlot={},{}
 AltSteward.Characters=function() return {c,bank,other} end
 c.quests={items={},at=time()}

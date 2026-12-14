@@ -25,13 +25,21 @@ function BS.RegisterBaganator()
             local bag, slot = loc.bagID, loc.slotIndex
             if not bag and loc.GetBagAndSlot then bag, slot = loc:GetBagAndSlot() end
             if bag == nil or slot == nil then return false end
-            local row = BS.BankPlanner and BS.BankPlanner.Lookup(bag,slot,details.itemID,details.itemLink,details.stackCount)
-            row = row or BS.bySlot[bag .. ":" .. slot]
-            if not row or row.item.id ~= details.itemID or
-                (details.itemLink and row.item.link ~= details.itemLink) or
-                (details.guid and row.item.guid and details.guid ~= row.item.guid) then return false end
+            if not details.itemID or BS.IsSpellTotem(details.itemID) then return false end
+            local count = details.stackCount or details.itemCount
+            local row = BS.Decision(bag,slot,details.itemID,details.itemLink,count,details.guid)
+            -- Syndicator caches display links and can group several stacks under
+            -- one displayed count. Resolve a mismatch only for the same live GUID.
+            if not row and details.guid and C_Item and C_Item.GetItemGUID and C_Container and C_Container.GetContainerItemInfo then
+                local live = C_Container.GetContainerItemInfo(bag, slot)
+                if live and live.itemID == details.itemID and C_Item.GetItemGUID(loc) == details.guid then
+                    row = BS.Decision(bag,slot,details.itemID,live.hyperlink or details.itemLink,live.stackCount or 1,details.guid)
+                end
+            end
+            if not row then return false end
             if (row.letter or BS.marks[row.verdict])=="?" then return false end
             frame.label:SetText(BS.BadgeText(row))
+            if frame.SetWidth then frame:SetWidth(row.split and 22 or 14) end
             return true
         end,
         function(parent)

@@ -14,6 +14,27 @@ local function counts(snapshot)
     return result
 end
 
+-- Keep each character's last published project observations available even
+-- when a lightweight bank character loads only Bag Steward.
+function P.RecordProjectDemand(guid,record,notify)
+    if BS.db and guid and record and record.version==1 then
+        BS.db.professionDemand=BS.db.professionDemand or {}
+        BS.db.professionDemand[guid]=record
+        if notify and BS.initialized and BS.QueueScan then BS.QueueScan() end
+    end
+end
+
+function P.ProjectDemandFor(guid)
+    local api=ProfessionStewardAPI
+    local published=api and api.GetMaterialDemand and api.GetMaterialDemand(guid)
+    local cached=BS.db and BS.db.professionDemand and BS.db.professionDemand[guid]
+    if published and published.version==1 and (not cached or (published.at or 0)>=(cached.at or 0)) then
+        P.RecordProjectDemand(guid,published)
+        return published
+    end
+    if cached and cached.version==1 then return cached end
+end
+
 -- Plan actual recipes over the remaining ranks of each trained profession.
 local catalogByLine={}
 for _,recipe in pairs(BS.BankTrainingCatalog) do
@@ -69,7 +90,7 @@ local function sharedRoute(tied,cache)
     return entry
 end
 
-local function planTraining(c,held,bank,forecast,note,steps,prices,stages)
+local function planTraining(c,held,bank,forecast,note,steps,prices,stages,projectLines)
     local own,made,producers={},{},{}
     for id,n in pairs(held) do own[id]=n end
     local function output(r)
@@ -119,7 +140,7 @@ local function planTraining(c,held,bank,forecast,note,steps,prices,stages)
         for _,limit in ipairs(BS.BankTrainingCaps[skill.line] or {}) do
             if trained and limit>trained and #tiers<2 then tiers[#tiers+1]=limit; cap=limit end
         end
-        if rank and cap and rank>0 and rank<cap and P.craftingLines[skill.line] then
+        if rank and cap and rank>0 and rank<cap and P.craftingLines[skill.line] and not projectLines[skill.line] then
             local rows=choices(skill,c.recipes and c.recipes[skill.line],held)
             -- Compare copper with copper or units with units. Never treat
             -- an unpriced reagent as costing a copper.
@@ -150,7 +171,7 @@ local function planTraining(c,held,bank,forecast,note,steps,prices,stages)
                 if not stage then return end
                 local r=stage.entry.r
                 local batches=math.ceil(stage.crafts-0.000001)
-                local label=("%s %d-%d, %s%s x%d"):format(skill.name,stage.from,rank,
+                local label=("estimated %s %d-%d, %s%s x%d"):format(skill.name,stage.from,rank,
                     stage.entry.known and "" or (stage.entry.r.pattern and "learn from pattern: " or "train "),r.name,batches)
                 if stage.from>=trained then label=label.." after raising the profession cap" end
                 steps[#steps+1]=c.name.." - "..label
@@ -259,41 +280,6 @@ local function planScrolls(c,scrolls,old,forecast,immediate,stages,note,held,lea
     end
 end
 
--- Orders and forecasts for the same recipient overlap. Consumption by two
--- different characters or by two separate activities is additive.
-local function planOptionalCraft(c,stock,forecast,stages,note)
-    if not stock then return end
-    for _,skill in ipairs(c.skills or {}) do
-        local offers={}
-        for _,r in ipairs(catalogByLine[skill.line] or {}) do
-            local limits=BS.BankRecipeRanks[r.id]
-            if skill.rank and skill.maximum and r.learn<=skill.maximum and skill.rank<limits[3] and
-                (not r.prerequisite or recorded(c.spells,r.prerequisite)) then
-                for _,m in ipairs(r.reagents) do
-                    local id=m.ids[1]
-                    if stock[id] and (forecast[id] or 0)==0 then
-                        local best=offers[id]
-                        local distance=math.max(0,r.learn-skill.rank)
-                        if not best or distance<best.distance or distance==best.distance and
-                            (m.quantity<best.quantity or m.quantity==best.quantity and r.id<best.recipe.id) then
-                            offers[id]={recipe=r,quantity=m.quantity,distance=distance}
-                        end
-                    end
-                end
-            end
-        end
-        for id,v in pairs(offers) do
-            local depth=2+math.ceil(v.distance/25)
-            local r=v.recipe
-            add(forecast,id,v.quantity)
-            stages[id]=stages[id] or {}
-            add(stages[id],depth,v.quantity)
-            note(id,("%s: optional %s craft, %d for %s at skill %d%s"):format(
-                c.name,skill.name,v.quantity,r.name,r.learn,r.pattern and " (pattern required)" or ""))
-        end
-    end
-end
-
 function P.ReadyLearner(c,id,now)
     local r=BS.BankRecipeScrolls[id]
     if not r then return end
@@ -305,13 +291,14 @@ function P.ReadyLearner(c,id,now)
     return learners[id] and learners[id][1]
 end
 
-function P.Demand(roster, orders, stockNames, now, stock, prices, optionalStock)
+-- Each recipient's outstanding order overlaps their own forecast.
+function P.Demand(roster, orders, stockNames, now, stock, prices)
     local needed, reasons, gaps, uncertain = {}, {}, {}, {}
     local function note(id, text)
         reasons[id] = reasons[id] or {}
         table.insert(reasons[id], text)
     end
-    local byOwner,credits,steps,bank,firm,horizons = {},{},{},{},{},{}
+    local byOwner,credits,steps,bank,firm,horizons,requests = {},{},{},{},{},{},{}
     for id,n in pairs(stock or {}) do bank[id]=n end
     gaps.lines={}
     for _, order in ipairs(orders or {}) do
@@ -322,6 +309,11 @@ function P.Demand(roster, orders, stockNames, now, stock, prices, optionalStock)
             add(firm,order.itemID,order.remaining)
             note(order.itemID, ("%s ordered %d"):format(order.requester or "Alt", order.remaining))
         end
+    end
+    local function request(id,c,n,credit,shortfall,direct,ordered,source,onHand)
+        requests[id]=requests[id] or {}
+        requests[id][c.guid]={guid=c.guid,name=c.name,need=n,have=credit,shortfall=shortfall,
+            direct=direct,ordered=ordered,source=source,onHand=onHand or 0}
     end
     local scrolls,seen,learners={},{},{}
     local function consider(id)
@@ -367,10 +359,54 @@ function P.Demand(roster, orders, stockNames, now, stock, prices, optionalStock)
                 if #choices(skill,book)==0 then gaps.lines[skill.line]=true end
             end
         end
-        local stages,immediate={},{}
+        local stages,immediate,confirmed,projectLines,sources={},{},{},{},{}
+        local function source(id,label)
+            sources[id]=sources[id] or {}
+            sources[id][label]=true
+        end
+        local projectRecord=c.professionDemand
+        if projectRecord and projectRecord.version==1 then
+            -- A newer project observation includes the same carried stock used
+            -- in the craft window. Separate bank reads may contain that stack.
+            if not c.isBanker and not old(projectRecord.at) and projectRecord.at>(c.bags and c.bags.at or 0) then
+                for id,n in pairs(projectRecord.bagCounts or {}) do
+                    local bankAt=c.bank and c.bank.at
+                    local paired=bankAt and math.abs(projectRecord.at-bankAt)<=60
+                    held[id]=paired and n+(deposited[id] or 0) or math.max(n,deposited[id] or 0)
+                end
+            end
+            for _,project in pairs(projectRecord.projects or {}) do
+                local at=project.at or projectRecord.at
+                local fresh=not old(at) and not project.unavailable
+                if project.unavailable or old(at) then flags[#flags+1]=(project.name or "Crafting project").." (last recorded plan)" end
+                for depth,part in ipairs(project.stages or {}) do
+                    if project.line then projectLines[project.line]=true end
+                    local label=(project.name or "Crafting project").." · "..(part.recipe or "planned craft")
+                    steps[#steps+1]=c.name.." - "..label
+                    for id,item in pairs(part.materials) do
+                        local n=item.need
+                        add(forecast,id,n)
+                        source(id,"Profession Steward")
+                        if depth==1 and fresh and not part.partial then
+                            add(immediate,id,n)
+                            add(confirmed,id,n)
+                        else
+                            stages[id]=stages[id] or {}
+                            add(stages[id],depth,n)
+                        end
+                        note(id,("%s: %d for %s (step %d, Profession Steward)"):format(c.name,n,label,depth))
+                    end
+                end
+            end
+        end
+        local beforeScrolls={}
+        for id,n in pairs(immediate) do beforeScrolls[id]=n end
         planScrolls(c,scrolls,old,forecast,immediate,stages,note,held,learners,byOwner[c.guid] or {},now)
-        planTraining(c,held,bank,forecast,note,steps,prices,stages)
-        if not staleSkills then planOptionalCraft(c,optionalStock,forecast,stages,note) end
+        for id,n in pairs(immediate) do
+            local delta=n-(beforeScrolls[id] or 0)
+            if delta>0 then add(confirmed,id,delta); source(id,"Learnable recipe") end
+        end
+        planTraining(c,held,bank,forecast,note,steps,prices,stages,projectLines)
         local function unknownRank(line,name)
             if not ranks[line] then
                 flags[#flags+1]=name.." rank"
@@ -386,14 +422,19 @@ function P.Demand(roster, orders, stockNames, now, stock, prices, optionalStock)
                 if spell.name=="First Aid" then unknownRank(129,"First Aid"); break end
             end
         end
+        local function questNeed(id,n)
+            add(forecast,id,n)
+            add(immediate,id,n)
+            source(id,"Quest")
+            if not old(c.quests.at) and not c.quests.partial then add(confirmed,id,n) end
+        end
         for _, q in ipairs(c.quests and c.quests.items or {}) do
             local objectiveIDs = {}
             for _, o in ipairs(q.objectives or {}) do
                 local label = (o.text or ""):match("^(.-):%s*%d+%s*/%s*%d+")
                 local id = o.itemID or (label and stockNames[label:lower()])
                 if o.type == "item" and id and o.required and o.required > 0 then
-                    add(forecast, id, o.required)
-                    add(immediate,id,o.required)
+                    questNeed(id,o.required)
                     objectiveIDs[id] = true
                     note(id, ("%s: %d for %s"):format(c.name, o.required, q.title))
                 end
@@ -402,19 +443,36 @@ function P.Demand(roster, orders, stockNames, now, stock, prices, optionalStock)
                 for id,n in pairs(BS.BankQuestItems(q.id)) do
                     if not objectiveIDs[id] then
                         if n == math.huge then uncertain[id] = q.title
-                        else add(forecast,id,n); add(immediate,id,n); note(id, ("%s: %d for %s"):format(c.name,n,q.title)) end
+                        else questNeed(id,n); note(id, ("%s: %d for %s"):format(c.name,n,q.title)) end
                     end
                 end
             end
         end
         local ownOrders = byOwner[c.guid] or {}
         for id,n in pairs(forecast) do
-            local credit = math.min(n,held[id] or 0)
-            credits[c.guid][id]=math.max(0,credit-(deposited[id] or 0))
-            if credit > 0 then note(id, ("%s already has %d toward this"):format(c.name,credit)) end
+            local onHand=held[id] or 0
+            local physical=math.min(n,onHand)
+            credits[c.guid][id]=math.max(0,physical-(deposited[id] or 0))
+            if physical>0 then note(id,("%s already has %d toward this"):format(c.name,physical)) end
+            local incoming=0
+            if P.IncomingMaterial and not BS.BankRecipeScrolls[id] then
+                incoming=math.min(n-physical,P.IncomingMaterial(c,id,onHand,now) or 0)
+            end
+            if incoming>0 then note(id,("%s has %d more coming by mail"):format(c.name,incoming)) end
+            local credit=physical+incoming
             add(needed, id, math.max(n-credit, ownOrders[id] or 0))
             local immediateShort=math.max(0,(immediate[id] or 0)-credit)
             local ordered=ownOrders[id] or 0
+            if ordered>0 then source(id,"Mail order") end
+            local labels={}
+            for label in pairs(sources[id] or {}) do labels[#labels+1]=label end
+            table.sort(labels)
+            local freshBags=not old(c.bags and c.bags.at) or projectRecord and projectRecord.bagCounts
+                and projectRecord.bagCounts[id]~=nil and not old(projectRecord.at)
+            local direct=freshBags and math.max(0,(confirmed[id] or 0)-credit) or 0
+            if ordered>direct then direct=ordered end
+            request(id,c,math.max(n,ordered+credit),credit,math.max(n-credit,ordered),direct,ordered,
+                #labels>0 and table.concat(labels,", ") or "Estimated route",onHand)
             add(firm,id,math.max(0,immediateShort-ordered))
             local covered=math.max(0,credit-(immediate[id] or 0))+math.max(0,ordered-immediateShort)
             local depths={}
@@ -431,12 +489,15 @@ function P.Demand(roster, orders, stockNames, now, stock, prices, optionalStock)
             end
             ownOrders[id] = nil
         end
+        for id,n in pairs(ownOrders) do
+            request(id,c,n,0,n,n,n,"Mail order",held[id])
+        end
         if #flags > 0 then gaps[#gaps+1] = c.name.." ("..table.concat(flags,", ")..")" end
     end
     for _, group in pairs(byOwner) do
         for id,n in pairs(group) do add(needed,id,n) end
     end
-    return needed,reasons,gaps,uncertain,credits,steps,firm,horizons,learners
+    return needed,reasons,gaps,uncertain,credits,steps,firm,horizons,learners,requests
 end
 
 P.craftingLines = {[129]=true,[164]=true,[165]=true,[171]=true,[185]=true,[186]=true,
@@ -445,40 +506,72 @@ P.craftingLines = {[129]=true,[164]=true,[165]=true,[171]=true,[185]=true,[186]=
 -- Rank alternatives for the whole bank. A training step's weight is 1 / its
 -- position within that profession. Only an observed buying price values a
 -- replacement. A sale price is what the character receives, never a buy price.
-local function sale(i,q,n,cfg)
-    if n<=0 then return nil,nil end
-    local part,quote=BS.Copy(i),BS.Copy(q)
-    if quote.ah and ((quote.confidence or 0)<0.8 or quote.age and quote.age>cfg.maxAge) then quote.ah=nil end
-    part.count=n
-    if n~=i.count then quote.deposit=nil end
-    local v=BS.Evaluate(part,quote,{},cfg)
-    if v.ah and v.ah>(v.vendor or 0)+v.threshold then return "Auction",v.ah,v end
-    if v.vendor and v.vendor>0 and not i.noValue then return "Vendor",v.vendor,v end
-    return nil,nil,v
+local function sale(s, units, cfg, ctx)
+    if units <= 0 then return nil, nil end
+    local v = BS.Liquidate(s.item, units, s.quote, ctx, cfg, s.canDE == true)
+    if v.verdict == "AH" then return "Auction", v.ah, v end
+    if v.verdict == "DE" then return "DE", v.de, v end
+    if v.verdict == "Vendor" then return "Vendor", v.vendor, v end
+    return nil, nil, v
 end
 
-function P.Replacement(q,cfg)
+function P.Replacement(q,cfg,knownNeed)
     local ah=q.confidence==1 and q.age and q.age<=cfg.maxAge and not q.capped and q.ah
     if q.vendorBuy and q.vendorBuy>0 and (not ah or q.vendorBuy<=ah) then return q.vendorBuy,"unlimited vendor" end
     if ah and ah>0 then return ah,"auction house" end
+    -- For a real need only, show a recently expired local observation for one
+    -- more freshness window. Regional values and unknown-age quotes say
+    -- nothing about the cost of replacing this particular stack on this realm.
+    local localListing=q.source=="Auctionator" or q.source=="Auctionator (old/unknown age)"
+    local requested=knownNeed==true or type(knownNeed)=="number" and knownNeed>0
+    if requested and localListing and (q.confidence or 0)>=0.6 and not q.capped
+        and q.age and q.age>cfg.maxAge and q.age<=2*cfg.maxAge and q.ah and q.ah>0 then
+        return q.ah,("local auction estimate from %g days ago"):format(q.age)
+    end
 end
 
-local function stackDetails(s,cfg,missing,unknown,accept,need)
-    local i,q=s.item,s.quote or {}
-    local action,proceeds=sale(i,q,i.count,cfg)
-    local reason=s.protection
-    if not reason then
-        if not i.loaded or i.bound==nil or i.locked then reason="Waiting for item details."
-        elseif unknown then reason="Quest quantity unknown: "..unknown
-        elseif missing and not accept and i.quality~=0 and need and (missing=="all" or not action) then reason="Check missing or older alt records before selling."
-        elseif need and not action and not i.bound and q.ah and ((q.confidence or 0)<0.8 or (q.age and q.age>cfg.maxAge)) then
-            reason="Refresh the auction price before selling."
-        elseif need and not action and not i.bound and not q.ah and i.quality~=0 then reason="No auction price recorded." end
+-- Use local decisions only to measure units already committed on this stack.
+-- The final award is resolved against the original claims below.
+function P.PrepareStock(s,cfg,ctx)
+    if s.preview then return s.preview end
+    local i=s.item
+    local base=s.base or {item=i,count=i.count,quote=s.quote}
+    local claims=s.claims or {}
+    if s.protection and #claims==0 then
+        -- Older bank observations only recorded the original protection.
+        local route=s.verdict or "Keep"
+        if route=="Auction" then route="AH" end
+        local kind=route=="Bank" and "manualBank" or route=="Send to alt" and "transfer" or "manualKeep"
+        local fields=s.fields
+        if route=="AH" or route=="Vendor" or route=="DE" or s.letter=="X" then
+            kind="release"
+            fields=BS.Copy(fields or {})
+            fields.userReleased=true
+        end
+        claims={{kind=kind,route=route,reason=s.protection,fields=fields}}
     end
-    if not action and not reason then reason="No reliable sale value." end
-    local price,source=P.Replacement(q,cfg)
+    s.base,s.claims=base,claims
+    local function value(units)
+        return BS.Liquidate(i,units,s.quote,ctx,cfg,s.canDE==true)
+    end
+    s.saleForUnits=value
+    s.preview=BS.ResolveStack(base,claims,{storagePlanned=true,saleForUnits=value})
+    return s.preview
+end
+
+local function stackDetails(s,cfg,ctx,unknown,need)
+    local i,q=s.item,s.quote or {}
+    local localRow=P.PrepareStock(s,cfg,ctx)
+    local action,proceeds=sale(s,i.count,cfg,ctx)
+    local reason
+    if not i.loaded or i.bound==nil or i.locked then reason="Waiting for item details."
+    elseif unknown then reason="Quest quantity unknown: "..unknown end
+    local available=math.max(0,i.count-localRow.keep-(s.personal or 0))
+    local eligible=not reason and (i.bound==false or s.selfStorage) and not localRow.userReleased
+    if not eligible then available=0 end
+    local price,source=P.Replacement(q,cfg,need)
     return {s=s,price=price,source=source,action=action,reason=reason,proceeds=proceeds or 0,
-        fixed=s.protection~=nil or i.bound~=false or i.locked or not i.loaded}
+        available=available,mandatory=localRow.bankUnits,fixed=available==0,eligible=eligible,awards={}}
 end
 
 local function slotOrder(a,b)
@@ -493,15 +586,67 @@ local function slotOrder(a,b)
     return a.s.item.slot<b.s.item.slot
 end
 
-local function alternatives(group,need,firm,horizon)
+-- Fund commitments across copies before discretionary units compete for slots.
+-- Use free units first; if needed, ask the same resolver which lesser claims an
+-- order, project or floor can displace. Hard locks are never overridden here.
+local function fund(group,kind,target,reason)
+    local left=target
+    for _,v in ipairs(group) do left=left-v.mandatory end
+    for pass=1,2 do
+        for _,v in ipairs(group) do
+            if left<=0 then return end
+            if v.eligible then
+                local s=v.s
+                local n=math.min(left,v.available)
+                local award={kind=kind,route="Bank",units=n,reason=reason}
+                if pass==2 then
+                    award.units=left
+                    v.awards[#v.awards+1]=award
+                    local probe=BS.ResolveStack(s.base,s.claims,{storagePlanned=true,additional=v.awards,saleForUnits=s.saleForUnits})
+                    n=math.max(0,math.min(left,probe.bankUnits-v.mandatory))
+                    table.remove(v.awards)
+                end
+                if n>0 then
+                    award.units=n
+                    v.awards[#v.awards+1]=award
+                    v.mandatory=v.mandatory+n
+                    v.available=math.max(0,v.available-n)
+                    v.fixed=v.available==0
+                    left=left-n
+                end
+            end
+        end
+    end
+end
+
+local function alternatives(group,need,firm,horizon,order,floor,transfer)
     table.sort(group,slotOrder)
+    for _,v in ipairs(group) do
+        if (v.s.personal or 0)>0 then
+            v.awards[1]={kind="project",route="Keep",units=v.s.personal,
+                reason="Reserved for this character's current or upcoming use."}
+        end
+    end
+    fund(group,"order",order or 0,"Reserved for an open mail order.")
+    fund(group,"project",firm or 0,"Reserved for current roster demand.")
+    fund(group,"floor",floor or 0,"Reserved for your bank minimum.")
+
     local units,mandatory=0,0
     local limits={ [0]=true }
     for _,v in ipairs(group) do
+        mandatory=mandatory+v.mandatory
         if not v.fixed then
-            units=units+v.s.item.count
+            units=units+v.available
             limits[units]=true
-        elseif v.s.letter=="B" and v.s.item.bound==false then mandatory=mandatory+v.s.item.count end
+        end
+    end
+    if transfer then
+        for _,v in ipairs(group) do
+            local s=v.s
+            if not s.remote and not s.selfStorage and s.preview.keep==0 and (s.personal or 0)==0 and v.mandatory==s.item.count then
+                v.transfer=transfer(s.item,mandatory,order or 0)
+            end
+        end
     end
     local target=math.min(units,math.max(0,need-mandatory))
     local hard=math.min(target,math.max(0,firm-mandatory))
@@ -538,10 +683,10 @@ local function alternatives(group,need,firm,horizon)
         local unpriced=0
         for _,v in ipairs(group) do
             local s,i=v.s,v.s.item
-            local keep=not v.fixed and math.min(left,i.count) or 0
+            local keep=math.min(left,v.available)
             left=left-keep
             if apply then
-                v.keep=s.letter=="B" and i.count or keep
+                v.keep=keep
                 v.weightedUnits=weighted(placed,keep)
             end
             -- If the step is skipped, the kept units can still be sold. Weight
@@ -550,11 +695,10 @@ local function alternatives(group,need,firm,horizon)
             if v.price then score=score+importance*(v.price-v.proceeds/i.count)
             else unpriced=unpriced+importance end
             placed=placed+keep
-            if s.bank and v.reason then
+            if not v.transfer and s.bank and (v.reason or s.preview.localKeep>0 or s.preview.mailUnits>0) then
                 if not s.special then slots=slots+1 end
-            elseif s.protection and s.letter=="B" then slots=slots+1
-            elseif keep>0 and not (s.bank and s.special) then
-                if maxStack then packed=packed+keep else slots=slots+1 end
+            elseif not v.transfer and keep+v.mandatory>0 and not (s.bank and s.special) then
+                if maxStack then packed=packed+keep+v.mandatory else slots=slots+1 end
             end
         end
         if maxStack then slots=slots+math.ceil(packed/maxStack) end
@@ -574,20 +718,78 @@ local function alternatives(group,need,firm,horizon)
     return options,measure
 end
 
-function P.Build(stacks,needs,reasons,gaps,uncertain,floors,cfg,acceptGaps,firm,horizons,space)
+-- Several stacks (and several reasons) can describe the same future use.
+-- Compare each owner's evidenced quantity with their existing forecast once.
+local function storageDemand(stacks,needs,reasons,horizons,policy)
+    local byOwner={}
+    for _,s in ipairs(stacks) do
+        local owner=s.owner or ""
+        for _,claim in ipairs(s.claims or {}) do
+            if claim.kind=="storage" and (s.item.bound==false or s.selfStorage) and claim.source~="spareSupply" and claim.source~="spareMaterial"
+                and (claim.demandKey or claim.source=="spareBag" and claim.evidence~=false) then
+                local id=s.selfStorage and -s.item.id or s.item.id
+                byOwner[owner]=byOwner[owner] or {}
+                local n=claim.demandUnits or claim.units or s.item.count
+                local uses=byOwner[owner][id] or {}
+                byOwner[owner][id]=uses
+                local key=claim.demandKey or claim.source
+                local prior=uses[key]
+                local depth=math.max(1,claim.depth or 1)
+                if not prior or n>prior.units or n==prior.units and depth<prior.depth then
+                    uses[key]={key=key,units=n,depth=depth,reason=claim.reason}
+                end
+            end
+        end
+    end
+    local target,notes,bands=BS.Copy(needs),BS.Copy(reasons),BS.Copy(horizons or {})
+    for owner,items in pairs(byOwner) do
+        for id,uses in pairs(items) do
+            local ordered={}
+            for _,use in pairs(uses) do ordered[#ordered+1]=use end
+            table.sort(ordered,function(a,b)
+                if a.depth~=b.depth then return a.depth<b.depth end
+                return a.key<b.key
+            end)
+            local request=policy.requests and policy.requests[id] and policy.requests[id][owner]
+            local existing=request and request.shortfall or 0
+            for _,use in ipairs(ordered) do
+                local credit=math.min(existing,use.units)
+                existing=existing-credit
+                local extra=use.units-credit
+                if extra>0 then
+                    add(target,id,extra)
+                    bands[id]=bands[id] or {}
+                    add(bands[id],use.depth,extra)
+                end
+                if use.reason then
+                    notes[id]=notes[id] or {}
+                    notes[id][#notes[id]+1]=use.reason
+                end
+            end
+        end
+    end
+    -- A remote snapshot without slot records has inventory totals only.
+    for id,n in pairs(policy.existing or {}) do
+        if target[id] then target[id]=math.max(0,target[id]-n) end
+    end
+    return target,notes,bands
+end
+
+function P.Build(stacks,needs,reasons,gaps,uncertain,floors,cfg,acceptGaps,firm,horizons,space,ctx,policy)
+    policy=policy or {}
+    needs,reasons,horizons=storageDemand(stacks,needs,reasons,horizons,policy)
     local plan={rows={},bySlot={},freeable={},gaps=gaps,allocated={}}
+
     local groups,ids={},{}
     local occupied=0
-    for _,s in ipairs(stacks) do
-        local id=s.item.id
+    for _,stock in ipairs(stacks) do
+        local s={}
+        for key,value in pairs(stock) do s[key]=value end
+        local id=s.selfStorage and -s.item.id or s.item.id
         if not groups[id] then groups[id]={}; ids[#ids+1]=id end
-        local missing=gaps.all and "all" or (#gaps>0 and not gaps.lines)
-        for _,line in ipairs(BS.BankReagentLines[id] or {}) do
-            if not missing and gaps.lines and gaps.lines[line] then missing=true end
-        end
         local g=groups[id]
-        g[#g+1]=stackDetails(s,cfg,missing,uncertain[id],acceptGaps,
-            gaps.all or (needs[id] or 0)>0 or (firm and (firm[id] or 0)>0) or (floors[id] or 0)>0)
+        g[#g+1]=stackDetails(s,cfg,ctx,uncertain[id],
+            (needs[id] or 0)>0 or (firm and (firm[id] or 0)>0) or (floors[id] or 0)>0)
         if s.bank and not s.special then occupied=occupied+1 end
     end
     table.sort(ids)
@@ -595,7 +797,7 @@ function P.Build(stacks,needs,reasons,gaps,uncertain,floors,cfg,acceptGaps,firm,
     for _,id in ipairs(ids) do
         local hard=math.max(firm and firm[id] or 0,floors[id] or 0)
         local need=math.max(needs[id] or 0,hard)
-        choices[id],apply[id]=alternatives(groups[id],need,hard,horizons and horizons[id])
+        choices[id],apply[id]=alternatives(groups[id],need,firm and firm[id] or 0,horizons and horizons[id],(policy.orders or {})[id],floors[id],policy.transfer)
         fixedSlots=fixedSlots+choices[id][1].slots
     end
     -- Multiple-choice knapsack: one quantity per material, one common slot
@@ -632,31 +834,50 @@ function P.Build(stacks,needs,reasons,gaps,uncertain,floors,cfg,acceptGaps,firm,
         apply[id](best.keep,true)
         best=best.prev
         local allocated=0
-        for _,v in ipairs(groups[id]) do allocated=allocated+v.keep end
-        plan.allocated[id]=allocated
+        for _,v in ipairs(groups[id]) do allocated=allocated+v.keep+v.mandatory end
+        plan.allocated[math.abs(id)]=(plan.allocated[math.abs(id)] or 0)+allocated
         for _,v in ipairs(groups[id]) do
             local s,i=v.s,v.s.item
-            local qty,keep=i.count,v.keep
-            local extra=qty-keep
-            local r={item=i,bank=s.bank,keep=keep,extra=extra,quote=s.quote or {},reason=v.reason,
-                protected=s.protection~=nil,notes=reasons[id],floor=floors[id],need=needs[id] or 0,
-                replacement=v.price,replacementSource=v.source,allocated=allocated,
-                weightedSaving=v.price and v.weightedUnits*((v.price or 0)-v.proceeds/qty),
-                saleNow=v.proceeds,saleAction=v.action,spaceLimited=space and allocated<(needs[id] or 0) and
-                    choices[id][#choices[id]].slots>choices[id][1].slots and fixedSlots+usage>=space.capacity-space.goal}
-            local action,_,value=sale(i,r.quote,extra,cfg)
-            r.vendor,r.ah=value and value.vendor,value and value.ah
-            r.surplusAction=v.reason and "Review" or action or "Review"
-            if s.protection then r.verdict,r.letter=s.verdict or "Keep",s.letter or "K"
-            elseif keep>0 then r.verdict,r.letter="Bank","B"
-            elseif r.surplusAction=="Vendor" then r.verdict,r.letter="Vendor","V"
-            elseif r.surplusAction=="Auction" then r.verdict,r.letter="Auction","A"
-            else r.verdict,r.letter="Review","?" end
-            if s.bank and not s.special and keep==0 and (r.letter=="A" or r.letter=="V") then plan.freeable[#plan.freeable+1]=r end
+            local awards=v.awards
+            if v.keep>0 then
+                awards[#awards+1]={kind="bankAward",route="Bank",units=v.keep,
+                    reason="Covered by the bank's storage and replacement-cost plan."}
+            end
+            local transfer=v.transfer
+            if transfer then
+                local fields=transfer.kind=="recipe" and {altRecipe=transfer} or {altMaterial=transfer}
+                awards={{kind="transfer",route="Send to alt",units=i.count,recipient=transfer,
+                    fields=fields,reason="Mail to "..transfer.name.." for their recorded need."}}
+            end
+
+            local options={storagePlanned=true,additional=awards,saleForUnits=s.saleForUnits}
+            if v.reason then
+                options.saleForUnits=function() return {item=i,verdict="Review",reason=v.reason,unknown=true} end
+            end
+            local r=BS.ResolveStack(s.base,s.claims,options)
+            r.bank,r.notes,r.floor,r.need=s.bank,reasons[id],floors[id],needs[id] or 0
+            r.allocated,r.quote,r.saleNow,r.saleAction=allocated,s.quote or {},v.proceeds,v.action
+            r.protected=v.available==0 and (s.preview.keep>0 or s.preview.userReleased) or false
+            r.replacement,r.replacementSource=v.price,v.source
+            r.weightedSaving=v.price and v.weightedUnits*(v.price-v.proceeds/i.count)
+            r.spaceLimited=space and allocated<(needs[id] or 0) and choices[id][#choices[id]].slots>choices[id][1].slots
+                and fixedSlots+usage>=space.capacity-space.goal
+            if r.split then
+                local parts={}
+                if r.localKeep>0 then parts[#parts+1]="Keep "..r.localKeep.." here" end
+                if r.bankUnits>0 then parts[#parts+1]="Bank "..r.bankUnits end
+                if r.mailUnits>0 then parts[#parts+1]="Mail "..r.mailUnits end
+                if r.extra>0 then parts[#parts+1]=r.surplusAction.." "..r.extra end
+                r.reason=table.concat(parts," · ").."."
+            end
+            if s.bank and not s.special and r.keep==0 and (r.letter=="A" or r.letter=="V" or r.letter=="D") then
+                plan.freeable[#plan.freeable+1]=r
+            end
             plan.rows[#plan.rows+1]=r
             plan.bySlot[i.bag..":"..i.slot]=r
         end
     end
+
     local function order(a,b)
         if a.item.name~=b.item.name then return a.item.name<b.item.name end
         if a.item.bag~=b.item.bag then return a.item.bag<b.item.bag end

@@ -16,7 +16,7 @@ Click the Bag Steward minimap icon or type `/bstew` to open **Make room**. Choos
 - **D** Disenchant it. The materials are expected to be worth more than the gear would sell for.
 - **X** Leftover quest item. Sell it if a vendor will pay for it, or discard it when you need room. Open **Details** to see why.
 
-Baganator leaves the badge blank when a stack needs review.
+Bag Steward draws these letters in Baganator and Daylight bags. A **+** beside a letter means the stack has more than one destination. Open **Details** to see the quantities. Shaman spell totems have no badge and stay out of the broker’s discard suggestions.
 
 <a id="bank-plan"></a>
 

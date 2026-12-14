@@ -1,3 +1,9 @@
+## 0.7.0
+
+- Bank Plan allocates each stack across orders, active projects and later needs, credits existing stock, and shows how much is available to sell or mail.
+- Bag Steward now draws its own Daylight badges. Baganator badges follow the physical stack after a level change or inventory refresh.
+- Shaman spell totems are protected from discard advice, including the broker.
+
 ## 0.6.1
 
 - Open Triage keeps from the bag review or with /bstew triage to see why each stack is held and change its advice.

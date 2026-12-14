@@ -51,26 +51,57 @@ local function HasTag(keep, tag)
     return false
 end
 
--- One auction threshold for the default evaluator, badges and Mail Steward.
--- Estimate a 5% AH cut, half a deposit lost to relisting, and 30c postage per stack.
--- The minimum gain and percentage are the existing configurable Steward settings.
-function BS.ApplyAuctionThreshold(row,item,cfg)
-    if row.letter~="A" or type(row.loss)~="number" or type(row.vendor)~="number" then return end
-    local mult=({1,4,12})[cfg.duration or 3] or 12
-    local deposit=math.max(cfg.depositFloor or 100,math.floor(row.vendor*.05)*mult)
-    local net=math.floor(row.loss*(1-(cfg.ahCut or .05)))-math.floor(deposit*.5)-30
-    local gain=net-row.vendor
-    local threshold=math.max(cfg.minGain or 100,row.vendor*(cfg.relativeGain or .25))
-    row.auctionNet,row.auctionGain,row.auctionThreshold=net,gain,threshold
-    row.ah=net
-    if gain<threshold then
-        row.verdict,row.letter,row.protectedByProvider="Vendor","V",nil
-        row.loss,row.priceSource,row.unknown=row.vendor,"Vendor",false
-        row.reason="Auction gain after cut, estimated relisting and postage: "..BS.Money(gain)..
-            "; below your "..BS.Money(math.ceil(threshold)).." minimum. Vendor this stack."
-    else
-        row.reason=(row.reason or "Auction").." Auction gain after estimated costs: "..BS.Money(gain)..
-            "; minimum "..BS.Money(math.ceil(threshold)).."."
+-- Use the same market evidence for bag and bank decisions. ItemTree also
+-- supports price sources that are not directly available to the native reader.
+function BS.SaleQuote(item, facts, canDE)
+    local q = {}
+    if BS.GetQuote and (not facts or Auctionator or TSM_API or BS.atAH or canDE) then
+        q = BS.GetQuote(item) or {}
+    end
+    local price = facts and facts.price
+    if not q.ah and price and type(price.copper) == "number" and price.copper > 0 and
+        not (facts.keep and facts.keep.noAuctionData) then
+        local combined={}
+        for key,value in pairs(q) do combined[key]=value end
+        combined.ah,combined.source=price.copper,price.source or "ItemTree"
+        q=combined
+    end
+    return q
+end
+
+local function eligibleForDE(item, facts, ctx)
+    return ctx.canDE and item.gear and BS.CanDisenchant and BS.CanDisenchant(item, facts) or false
+end
+
+-- Capture the observed quote and eligibility once. Splitting the stack can
+-- change the best sale because deposits and the minimum gain apply per stack.
+local function saleFor(item,ctx,cfg,facts)
+    local canDE=eligibleForDE(item,facts,ctx)
+    local quote={}
+    if facts or BS.ActiveEvaluator()=="legacy" then quote=BS.SaleQuote(item,facts,canDE) end
+    local saleItem=item
+    if item.questUse and item.quest and not item.permanentQuest and item.classID~=12 then
+        saleItem={}
+        for key,value in pairs(item) do saleItem[key]=value end
+        saleItem.quest=false -- Only the allocated units of a trade good are committed to the quest.
+    end
+    return function(units)
+        local sale=BS.Liquidate(saleItem,units,quote,ctx,cfg,canDE)
+        sale.item=item
+        sale.letter=BS.marks[sale.verdict]
+        if sale.letter=="?" then sale.letter=nil end
+        if sale.verdict=="AH" then sale.priceSource=quote.source or "Auction"
+        elseif sale.verdict=="DE" then sale.priceSource=quote.deSource or "Expected materials"
+        elseif sale.verdict=="Vendor" then
+            sale.priceSource="Vendor"
+            if sale.depositUnaffordable then sale.reason="The auction deposit exceeds your available money."
+            elseif sale.quoteStale then sale.reason="The auction quote is older than your price setting."
+            elseif sale.auctionGain then
+                sale.reason="Estimated auction gain "..BS.Money(sale.auctionGain)..
+                    " falls below your minimum of "..BS.Money(math.ceil(sale.threshold)).."."
+            end
+        end
+        return sale
     end
 end
 
@@ -122,14 +153,15 @@ BS.RegisterEvaluator("itemtree", {
 
 BS.RegisterEvaluator("legacy", {
     label = "Bag Steward appraisal",
-    Evaluate = function(item, ctx, cfg)
-        local row = BS.Evaluate(item, BS.GetQuote(item), ctx, cfg)
+    Evaluate = function(item, ctx, cfg, facts, saleForUnits)
+        local row = (saleForUnits or saleFor(item,ctx,cfg,facts))(item.count)
         if item.id == 6948 then
-            row.verdict, row.protectedByProvider, row.reason = "Keep", true, "Hearthstone for return travel."
+            row.verdict,row.letter,row.reason = "Keep","K","Hearthstone for return travel."
+            row.protectedByProvider=true
+        elseif item.quest and not cfg.ignoreQuest then
+            row.verdict,row.letter,row.reason = "Review",nil,"Quest auto-keep is off. Check its use before discarding."
         end
-        row.provider, row.providerLabel = "legacy", "Bag Steward appraisal"
-        row.letter = row.verdict == "Keep" and "K" or row.verdict == "AH" and "A" or
-            row.verdict == "Vendor" and "V" or row.verdict == "DE" and "D" or nil
+        row.provider,row.providerLabel = "legacy","Bag Steward appraisal"
         return row
     end,
 })
@@ -152,12 +184,6 @@ BS.RegisterEvaluator("practical", {
     Evaluate = function(item, ctx, cfg, suppliedFacts)
         local row = BS.providers.itemtree.Evaluate(item, ctx, cfg, suppliedFacts)
         row.provider, row.providerLabel = "practical", "Practical / ItemTree facts"
-        local reserve = BS.SupplyReason and BS.SupplyReason(item,row.facts,ctx)
-        if reserve then
-            row.verdict, row.letter, row.protectedByProvider = "Keep", "K", true
-            row.reason, row.supplyReserve = reserve, true
-            return row
-        end
         local keep = row.facts and row.facts.keep
         local gear = keep and keep.gear
         if row.letter ~= "K" or keep.always or (keep.action and keep.action.now)
@@ -203,79 +229,102 @@ BS.RegisterEvaluator("practical", {
 })
 
 function BS.EvaluateUsingProvider(item, ctx, cfg, facts)
+    -- Retired and obsolete quest flags describe this evaluation only.
+    -- Several views may evaluate the same observed slot independently.
+    local observation = item
+    item = {}
+    for key, value in pairs(observation) do item[key] = value end
     item.obsoleteQuest=nil
     facts = facts or BS.ItemTreeFacts(item)
     if item.quest and BS.QuestIsRetired and BS.QuestIsRetired(item, facts) then
         item.quest, item.retiredQuest = false, true
     end
-    local provider = BS.providers[BS.ActiveEvaluator()]
-    -- Explicitly selected providers stay unknown if unavailable.
-    local row = provider and provider.Evaluate(item, ctx, cfg, facts) or
-        {item=item, count=item.count, verdict="Review", unknown=true, loss=0,
-            reason="The selected evaluator is unavailable.", quote={}}
-    -- Explicit keeps and action protections are shared by every surface.
-    if ctx.ignored and ctx.ignored[item.id] then
-        row.verdict, row.letter, row.ignored = "Keep", "K", true
-        row.reason = "You marked this item Keep on this character."
-    elseif item.tool and cfg.ignoreTools then
-        row.verdict, row.letter, row.protectedTool = "Keep", "K", true
-        row.reason = "Profession tool: kept by Bag Steward's protection setting."
-    elseif BS.IsQuestKept(item, cfg, ctx.releasedQuestKeeps) then
-        row.verdict, row.letter, row.questKeep = "Keep", "K", true
-        row.reason = item.questUse and ("Quest reserve: " .. item.questUse.text) or "Quest item: protected."
-    elseif item.id==255663 and BS.ConfiguredEvaluator()=="practical" and GetInstanceInfo
-        and select(8,GetInstanceInfo())==2991 and not (ctx.banked and ctx.banked[item.id])
-        and not (facts and facts.keep and (facts.keep.never or facts.keep.off)) then
-        row.verdict,row.letter,row.supplyReserve,row.protectedByProvider="Keep","K",true,true
-        row.reason="Windstones are local currency and restore health and mana on Zephras Isle."
+    local evaluator=BS.ActiveEvaluator()
+    local provider=BS.providers[evaluator]
+    local saleForUnits=saleFor(item,ctx,cfg,facts)
+    local advice=provider and provider.Evaluate(item,ctx,cfg,facts,saleForUnits) or
+        {item=item,count=item.count,verdict="Review",unknown=true,loss=0,
+            reason="The selected evaluator is unavailable.",quote={}}
+    local claims={}
+    local storage=BS.BankClaims and BS.BankClaims(claims,advice,item,ctx)
+    local hold=advice.verdict=="Keep"
+    local questOnly=ctx.questReserves and item.questUse and facts and facts.quests and facts.quests.keepUpTo
+        and not (facts.keep and (facts.keep.always or facts.keep.stock or facts.keep.action and facts.keep.action.now))
+    local material=ctx.materialClaims and ctx.materialClaims[tostring(item.bag)..":"..tostring(item.slot)]
+    if material and (material.id~=item.id or material.link~=item.link or material.count~=item.count) then material=nil end
+    if hold and material and material.quantity>0 then
+        local reason=("ItemTree material estimate: %d for training, %d for carried crates."):format(material.route,material.crates)
+        claims[#claims+1]={kind="supply",route="Keep",units=material.quantity,reason=reason}
     end
-    if BS.ApplyBankDecision then BS.ApplyBankDecision(row,item,ctx) end
-    -- The user's explicit release is final, including quest/tool/supply/bank keeps.
-    if ctx.releasedKeeps and ctx.releasedKeeps[item.id] and not row.altMailExcluded then
-        local previous=row.reason
-        row.ignored,row.questKeep,row.protectedTool,row.protectedByProvider,row.supplyReserve=nil,nil,nil,nil,nil
-        row.bankKeep,row.altBagUpgrade,row.altEquipmentUpgrade=nil,nil,nil
-        row.userReleased=true
-        row.verdict,row.letter="Review",nil
-        local keep,price=row.facts and row.facts.keep,row.facts and row.facts.price
-        if keep and HasTag(keep,"auction") and item.bound==false and not keep.noAuctionData and
-            price and type(price.copper)=="number" then
-            row.verdict,row.letter,row.loss="AH","A",price.copper*item.count
-            row.priceSource,row.unknown=price.source or "ItemTree auction quote",false
-        elseif row.vendor and row.vendor>0 and not item.noValue then
-            row.verdict,row.letter,row.loss,row.priceSource,row.unknown="Vendor","V",row.vendor,"Vendor",false
-        end
-        row.reason="You chose Stop keeping."..(previous and (" Previous advice: "..previous) or "")
+    if hold and not material and not storage and not questOnly then
+        claims[#claims+1]={kind="providerKeep",route="Keep",reason=advice.reason,
+            fields={protectedByProvider=true}}
     end
-    if BS.ActiveEvaluator()=="practical" then
-        BS.ApplyAuctionThreshold(row,item,cfg)
-        if BS.ApplyDisenchantDecision then BS.ApplyDisenchantDecision(row,item,ctx,cfg) end
+    BS.ProtectClaims(claims,item,ctx,cfg,storage)
+    local reserved=BS.ProfessionReserve and BS.ProfessionReserve(item,ctx)
+    if reserved and reserved.quantity>0 then
+        claims[#claims+1]={kind="project",route="Keep",units=reserved.quantity,
+            reason=("Reserved %d of this stack for %s."):format(reserved.quantity,reserved.project or "active profession projects"),
+            fields={professionReserve=reserved.quantity,protectedByProvider=true}}
     end
-    row.questClutter=BS.QuestClutter and BS.QuestClutter(item,facts,ctx)
-    if BS.ApplyObsoleteQuestDecision then BS.ApplyObsoleteQuestDecision(row,item,ctx) end
-    return row
+    local supply=evaluator=="practical" and BS.SupplyReason and BS.SupplyReason(item,facts,ctx)
+    if not supply and item.id==255663 and BS.ConfiguredEvaluator()=="practical" and GetInstanceInfo
+        and select(8,GetInstanceInfo())==2991 and not (facts and facts.keep and (facts.keep.never or facts.keep.off)) then
+        supply="Windstones are local currency and restore health and mana on Zephras Isle."
+    end
+    if supply then
+        claims[#claims+1]={kind="supply",route="Keep",reason=supply,fields={supplyReserve=true,protectedByProvider=true}}
+    end
+
+    local clutter=BS.QuestClutter and BS.QuestClutter(item,facts,ctx)
+    local obsolete=BS.ObsoleteQuestClaim and BS.ObsoleteQuestClaim(item,facts,clutter)
+    if obsolete then claims[#claims+1]=obsolete end
+    local released=ctx.releasedKeeps and ctx.releasedKeeps[item.id]
+    local base=advice
+    if hold or released or evaluator=="practical" and (advice.letter=="A" or advice.letter=="V") then
+        base=saleForUnits(item.count)
+        base.provider,base.providerLabel=advice.provider,advice.providerLabel
+        if advice.letter=="V" and base.letter=="V" and not base.quoteStale and not base.auctionGain
+            and not base.depositUnaffordable then base.reason=advice.reason end
+    end
+    base.item,base.facts,base.questClutter,base.saleForUnits=item,facts,clutter,saleForUnits
+    if released then
+        local fields={userReleased=true}
+        if obsolete then for k,v in pairs(obsolete.fields) do fields[k]=v end end
+        claims[#claims+1]={kind="release",route=obsolete and obsolete.route or base.verdict,
+            reason="You chose Stop keeping.",fields=fields}
+    end
+    return BS.ResolveStack(base,claims)
 end
 
 -- Older Steward Badges releases have a fixed color table and only understand K here.
 function BS.BadgeLetter(facts, info, bag, slot, supportsMailBadge)
+    -- The older Daylight companion also reads this display preference here.
+    if BS.db and BS.db.daylightBagMarks == false then return nil end
     local id = info and info.itemID
-    if not id then return nil end
-    -- Native quest/tool protections and manual keeps use this same final answer.
+    if not id or BS.IsSpellTotem(id) then return nil end
+    local function mark(row)
+        if not row.letter or row.letter=="?" then return end
+        if row.letter=="M" and (not supportsMailBadge or bag==nil or slot==nil) then return "K",row.split end
+        return row.letter,row.split
+    end
     if BS.initialized then
-        if BS.char.ignored[id] then return "K" end
-        local plan=BS.BankPlanner and BS.BankPlanner.Lookup(bag,slot,id,info.hyperlink,info.stackCount)
-        if plan and plan.letter=="?" then return nil end
-        if plan then return plan.letter=="M" and not supportsMailBadge and "K" or plan.letter end
-        local exact = bag~=nil and slot~=nil and BS.bySlot and BS.bySlot[bag..":"..slot]
-        local candidates = bag~=nil and slot~=nil and (exact and {exact} or {}) or BS.rows or {}
-        for _, row in ipairs(candidates) do
-            if row.item.id == id and (not info.hyperlink or row.item.link == info.hyperlink) and
-                (not info.stackCount or row.item.count == info.stackCount) then
-                if row.verdict=="Bank" then return "B" end
-                if BS.AltUpgrade(row) then return exact and supportsMailBadge and "M" or "K" end
-                if BS.IsProtected(row) or row.ignored then return "K" end
-                if BS.ActiveEvaluator() ~= "itemtree" then return row.letter end
+        if bag~=nil and slot~=nil then
+            local decision=BS.Decision(bag,slot,id,info.hyperlink,info.stackCount,info.itemGUID)
+            if decision then return mark(decision) end
+        else
+            -- Item-only tooltips have no stack identity. Use a cached result only
+            -- when every matching copy agrees on its badge and split state.
+            local found,letter,split
+            for _,row in ipairs(BS.rows or {}) do
+                if row.item.id==id and (not info.itemGUID or row.item.guid==info.itemGUID) and (not info.hyperlink or row.item.link==info.hyperlink) and
+                    (not info.stackCount or row.item.count==info.stackCount) then
+                    local badge,mixed=mark(row)
+                    if found and (badge~=letter or mixed~=split) then return nil end
+                    found,letter,split=true,badge,mixed
+                end
             end
+            if found then return letter,split end
         end
     end
     if not facts then return nil end
@@ -283,13 +332,15 @@ function BS.BadgeLetter(facts, info, bag, slot, supportsMailBadge)
     local data = getter and {getter(info.hyperlink or id)} or {}
     local item = {id=id, link=info.hyperlink, count=info.stackCount or 1, name=data[1], loaded=data[1]~=nil,
         bound=info.isBound, noValue=info.hasNoValue, vendor=data[11], classID=data[12],
-        subClassID=data[13], requiredLevel=data[5], bag=bag, slot=slot}
+        subClassID=data[13], requiredLevel=data[5], quality=data[3], equipLoc=data[9],
+        guid=info.itemGUID, questID=info.questID, bag=bag, slot=slot}
     item.questUse = BS.GetQuestUse and BS.GetQuestUse(item)
-    item.quest = data[12]==12 or data[14]==4 or info.isQuestItem or (item.questUse and item.questUse.blocked)
+    item.permanentQuest = data[12]==12 or data[14]==4 or type(info.questID)=="number" and info.questID>0
+    item.quest = item.permanentQuest or (item.questUse and item.questUse.blocked) or (not item.questUse and info.isQuestItem)
+    item.gear = BS.IsDisenchantGear(item)
     item.tool = BS.IsProfessionTool(id,data[12],data[13])
     local row = BS.EvaluateUsingProvider(item, BS.context or {}, BS.db or BS.defaults, facts)
-    if BS.AltUpgrade(row) and not supportsMailBadge then return "K" end
-    return row.letter
+    return mark(row)
 end
 
 function BS.ProviderDetail(row)
@@ -316,18 +367,32 @@ function BS.ConnectEvaluator()
     local bridge = module and module.ns and module.ns.ItemTree
     if bridge and bridge.IsKeep and not BS.originalItemTreeIsKeep then
         BS.originalItemTreeIsKeep = bridge.IsKeep
-        -- An explicit Bag Steward Keep must also be respected by Daylight's seller.
-        bridge.IsKeep = function(facts)
-            local id = facts and facts.itemId
-            -- D is kept for this character to disenchant, not vendor stock.
-            for _,row in ipairs(BS.rows or {}) do
-                if row.item.id==id and (row.verdict=="DE" or row.altMailExcluded) then return true end
-            end
-            if BS.char and id and BS.char.releasedKeeps[id] then return false end
-            if BS.char and id and BS.char.ignored[id] then return true end
-            if BS.char and id and BS.char.banked[id] then return true end
-            for _,row in ipairs(BS.rows or {}) do
-                if row.item.id==id and (row.bankKeep or row.supplyReserve or BS.AltUpgrade(row)) then return true end
+        local function reserved(row, released)
+            if not row then return false end
+            -- An explicit release still leaves DE and excluded alt mail here.
+            if row.verdict=="DE" or row.altMailExcluded then return true end
+            return not released and (row.split or BS.IsKept(row) or BS.IsProtected(row)
+                or row.supplyReserve or BS.AltUpgrade(row))
+        end
+        bridge.IsKeep = function(facts,bag,slot)
+            local id = type(facts)=="table" and facts.itemId
+            if id then
+                local char=BS.char
+                local released=char and char.releasedKeeps and char.releasedKeeps[id]
+                if not released and char and ((char.ignored and char.ignored[id])
+                    or (char.banked and char.banked[id])) then return true end
+                bag,slot=bag or facts.bag,slot or facts.slot
+                local exact=BS.Decision(bag,slot,id,facts.hyperlink,facts.stackCount,facts.itemGUID)
+                if exact then
+                    if reserved(exact,released) then return true end
+                else
+                    -- Daylight normally supplies item-wide facts here. Selling
+                    -- any copy could consume a reserve in a different stack.
+                    for _,row in ipairs(BS.rows or {}) do
+                        if row.item.id==id and reserved(row,released) then return true end
+                    end
+                end
+                if released then return false end
             end
             return BS.originalItemTreeIsKeep(facts)
         end

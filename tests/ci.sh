@@ -4,3 +4,7 @@ for test in checks supply-checks future-bank-checks pet-food-checks food-buff-ch
 lua5.1 tests/spare-bank-bags.lua .
 
 lua5.1 tests/bank-plan.lua .
+
+lua5.1 tests/liquidation.lua .
+lua5.1 tests/allocator.lua .
+lua5.1 tests/allocator-host.lua .

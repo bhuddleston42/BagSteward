@@ -208,12 +208,16 @@ function BS.FutureQuestReason(item,facts,ctx)
         if applicable and not active and not disabled and not Done(id) and (not chosen or id<chosen.id) then
             local required=minimum and minimum>(ctx.level or UnitLevel("player"))
             chosen={id=id,name=DB(lib,id,"name") or guided[id] and guided[id].title or ("Quest "..id),
+                amount=guided[id] and guided[id].amount,
                 level=required and minimum or tonumber(DB(lib,id,"questLevel")),
                 label=required and "requires level " or "guide quest level "}
         end
     end
     if chosen then
-        return "Future quest: "..chosen.name..(chosen.level and chosen.level>0 and (" ("..chosen.label..chosen.level..").") or ".")
+        local amount=chosen.amount or BS.BankQuestItems(chosen.id)[item.id]
+        -- Quest sources without a count establish a use, but supply no numeric target.
+        chosen.amount=amount and amount<math.huge and amount or nil
+        return "Future quest: "..chosen.name..(chosen.level and chosen.level>0 and (" ("..chosen.label..chosen.level..").") or "."), chosen
     end
 end
 local function BagTotal(id)
@@ -375,12 +379,9 @@ end
 
 -- Only completed, quest-only bound items can cross from review into normal
 -- recommendations. Abandonment and low-level rewards still carry caveats.
-function BS.ApplyObsoleteQuestDecision(row,item,ctx)
-    if BS.ActiveEvaluator()~="practical" or not row.questClutter or not item.loaded or
+function BS.ObsoleteQuestClaim(item,facts,clutter)
+    if BS.ActiveEvaluator()~="practical" or not clutter or not item.loaded or
         item.classID~=12 or item.bound~=true or item.questUse or item.tool then return end
-    if (ctx.ignored and ctx.ignored[item.id]) or (ctx.banked and ctx.banked[item.id]) or
-        row.ignored or row.bankKeep or row.protectedTool or row.supplyReserve then return end
-    local facts=row.facts
     local keep=facts and facts.keep
     local finished=keep and keep.finished
     local uses=facts and facts.uses
@@ -390,19 +391,16 @@ function BS.ApplyObsoleteQuestDecision(row,item,ctx)
         #(finished.abandoned or {})>0 or #(finished.below or {})>0 then return end
     if (keep.action and keep.action.now) or (keep.gear and keep.gear.upgrade) or
         (keep.bag and keep.bag.keep) or (keep.stock and keep.stock.every) then return end
-    for _,entry in ipairs(row.questClutter.quests) do
+    for _,entry in ipairs(clutter.quests) do
         if entry.kind~="complete" or entry.active or not Done(entry.id) then return end
     end
     for _,id in ipairs(finished.complete) do if not Done(id) then return end end
     if type(item.vendor)~="number" or item.vendor<0 or (item.noValue and item.vendor>0) then return end
     local value=item.vendor*(item.count or 1)
-    row.questKeep,row.protectedByProvider=nil,nil
-    item.quest,item.retiredQuest,item.obsoleteQuest=false,true,true
-    row.obsoleteQuest,row.letter=true,"X"
-    row.verdict=value>0 and "Vendor" or "Discard"
-    row.vendor,row.loss,row.unknown,row.priceSource=value,value,false,"Vendor"
-    row.reason="Obsolete quest item: "..row.questClutter.summary..". "..
-        (value>0 and "Sell this stack to a vendor." or "No vendor value; this stack can make room.")
+    return {kind="obsolete",route=value>0 and "Vendor" or "Discard",
+        reason="Obsolete quest item: "..clutter.summary..". "..
+            (value>0 and "Sell this stack to a vendor." or "No vendor value; this stack can make room."),
+        fields={obsoleteQuest=true,letter="X",vendor=value,loss=value,unknown=false,priceSource="Vendor"}}
 end
 
 function BS.WatchQuestGuide()

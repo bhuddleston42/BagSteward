@@ -150,13 +150,17 @@ function BS.Tooltip(row,owner)
     elseif i.link then t:SetHyperlink(i.link)
     elseif i.id then t:SetItemByID(i.id)
     else t:Hide();return end
+    if not row.absent and i.bag~=nil and i.slot~=nil and BS.BankPlanner and BS.BankPlanner.StackStatus then
+        t:AddLine(BS.BankPlanner.StackStatus(row),.7,.85,1,true)
+    end
     t:Show()
 end
 
 function BS.DetailText(row)
     if not row then return "" end
     local providerText = BS.ProviderDetail and BS.ProviderDetail(row)
-    if providerText then return providerText end
+    local planText=not row.absent and BS.BankPlanner and BS.BankPlanner.DecisionText and BS.BankPlanner.DecisionText(row,true)
+    if providerText then return planText and (planText.."\n\n"..providerText) or providerText end
     local i,q=row.item,row.quote or {}
     if row.absent then
         return (i.name or ("Item "..i.id)).."\n"..(row.reason or "Not currently carried.")..
@@ -176,6 +180,7 @@ function BS.DetailText(row)
     end
     t:AddLine((i.name or "Item") .. " x" .. i.count, 1, 1, 1)
     t:AddLine(BS.Color(row.verdict, row.verdict) .. ": " .. row.reason, 1, 1, 1, true)
+    if planText then t:AddLine(planText,.7,.85,1,true) end
     if row.questClutter then t:AddLine(BS.QuestClutterDetail(row),1,.8,.3,true) end
     t:AddLine(" ")
     t:AddDoubleLine("Vendor, whole stack", BS.Money(row.vendor))
@@ -186,7 +191,7 @@ function BS.DetailText(row)
         t:AddLine("Price age: " .. (q.age and string.format("%.1f days", q.age) or "unknown"), 0.8, 0.8, 0.8)
         if q.capped then t:AddLine("Model capped quote to 2x historical/regional reference.", 1, 0.75, 0.3, true) end
     end
-    if row.ah then
+    if row.ah and row.saleRate then
         t:AddLine(string.format("Model: %.0f%% quote allowance; %.0f%% per listing%s; %d tries.",
             (row.confidence or 0)*100, row.saleRate*100, row.assumedRate and " (assumed)" or " (regional proxy)", BS.db.attempts),
             0.8, 0.8, 0.8, true)
@@ -372,7 +377,7 @@ function BS.VisibleRows()
     local rows = {}
     for _, row in ipairs(BS.rows) do
         if BS.filter == "All" or row.verdict == BS.filter or
-            (BS.filter=="Triage keeps" and row.verdict=="Keep") or
+            (BS.filter=="Triage keeps" and row.verdict=="Keep" and not BS.IsSpellTotem(row.item.id)) or
             (BS.filter=="Quest leftovers" and row.questClutter) or
             (BS.filter=="Keep" and BS.IsKept(row)) or
             (BS.filter=="Send to alt" and row.altMailExcluded) or
@@ -520,7 +525,7 @@ function BS.GetItemActions(row)
     -- Menu callbacks retain the named stack, not the recycled row button.
     local snap=BS.Copy(row)
     local kept=BS.char.ignored[snap.item.id] or BS.IsKept(snap)
-    local actionable=not snap.absent
+    local actionable=not snap.absent and not snap.split
     local allCopies=BS.AltBagExclusionScope(snap.item)=="item"
     local noun=snap.item.classID==1 and "bag" or "item"
     local localLabel=(allCopies and "Keep all copies of this " or "Keep this ")..noun.." here"
@@ -536,9 +541,9 @@ function BS.GetItemActions(row)
             run=function()BS.SetIgnored(snap,not kept)end},
         bank={label=snap.verdict=="Bank" and "Keep in bags" or "Mark as Bank",enabled=not snap.altMailExcluded,
             run=function()if snap.verdict=="Bank" then BS.SetIgnored(snap,true) else BS.SetBanked(snap) end end},
-        sell={label="Sell stack",enabled=actionable and BS.atVendor==true and (snap.vendor or 0)>0,
+        sell={label=snap.split and "Split before selling" or "Sell stack",enabled=actionable and BS.atVendor==true and (snap.vendor or 0)>0,
             run=function()BS.RequestAction(snap,true,nil,true)end},
-        drop={label=kept and "Drop stack (override Keep...)" or "Drop stack",enabled=actionable,
+        drop={label=snap.split and "Split before dropping" or kept and "Drop stack (override Keep...)" or "Drop stack",enabled=actionable,
             run=function()BS.RequestAction(snap,false,nil,true)end},
         disenchant={label="Disenchant item...",visible=BS.KnowsDisenchant(),
             enabled=actionable and BS.CanDisenchant(snap.item,snap.facts),run=function()BS.ShowDisenchant(snap)end},
@@ -565,6 +570,7 @@ function BS.ShowTools(owner)
     GameTooltip:Hide()
     MenuUtil.CreateContextMenu(owner,function(_,root)
         root:CreateTitle("Bag Steward")
+        root:CreateButton("Plan audit",function()BS.ShowPlanReport()end)
         root:CreateButton("Refresh prices",function()BS.ClearPrices();BS.Scan()end)
         root:CreateButton("Settings",function()BS.OpenOptions()end)
         root:CreateTitle("Mouse controls")
@@ -838,6 +844,7 @@ local checkOptions = {
     {"autoAH", "Open review at the auction house"},
     {"lootHelper", "Attach helper to loot frame when bags are full"},
     {"bagMarks", "Show Bag Steward action badges in Baganator"},
+    {"daylightBagMarks", "Show Bag Steward action badges in Daylight bags"},
     {"confirmDrop", "Confirm routine stack drops"},
     {"confirmSell", "Confirm selling a stack"},
     {"minimapButton", "Show minimap button (LibDBIcon)"},
@@ -869,7 +876,7 @@ local function MakeOptions()
         local c=api and api.Switch and api.Switch(f)
         local native=c~=nil
         if not c then c=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate") end
-        c:SetPoint("TOPLEFT", 15, (native and -55 or -48)-(n-1)*29)
+        c:SetPoint("TOPLEFT", 15, (native and -55 or -48)-(n-1)*26)
         c.label=Text(c,"GameFontHighlightSmall",native and 45 or 33,native and -2 or -10,340,label)
         c:SetScript("OnClick", function(self)
             if native then

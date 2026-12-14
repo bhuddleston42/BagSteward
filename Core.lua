@@ -77,7 +77,7 @@ function BS.ReadItem(bag, slot)
         loaded = info[1] ~= nil, vendor = info[11], maxStack = info[8], quality = info[3] or raw.quality,
         level = info[4], requiredLevel = info[5], classID = info[12], subClassID = info[13],
         equipLoc = info[9], bound = bound, locked = raw.isLocked, guid = guid,
-        special = SpecialtyBag(bag, family), bagFamily = family, noValue = raw.hasNoValue, quest = quest,
+        special = SpecialtyBag(bag, family), bagFamily = family, noValue = raw.hasNoValue, quest = quest, permanentQuest = permanentQuest,
         questID = type(questInfo)=="table" and questInfo.questID or nil,
         revision = BS.bagRevision,
     }
@@ -205,29 +205,10 @@ function BS.CanDisenchant(item,facts)
     return true
 end
 
-function BS.ApplyDisenchantDecision(row,item,ctx,cfg)
-    if not ctx.canDE or row.unknown or row.letter=="K" or row.letter=="B" or
-        BS.IsProtected(row) or not BS.CanDisenchant(item,row.facts) then return end
-    local quote=BS.GetQuote(item)
-    local gross=quote and quote.de
-    if type(gross)~="number" or gross~=gross or gross<=0 or gross>=1e13 then return end
-    local net=math.floor(gross*item.count*(cfg.deRealization or .85)*(1-(cfg.ahCut or .05))-
-        (cfg.copperPerHour or 0)*(cfg.deSeconds or 5)*item.count/3600)
-    local sale=row.letter=="A" and row.auctionNet or row.vendor
-    if type(sale)~="number" then return end
-    local threshold=math.max(cfg.minGain or 100,(row.vendor or 0)*(cfg.relativeGain or .25))
-    row.de,row.grossDE,row.deGain,row.deThreshold=net,gross*item.count,net-sale,threshold
-    row.quote=row.quote or {};row.quote.de,row.quote.deSource=gross,quote.deSource
-    if net>sale and net-sale>=threshold then
-        row.verdict,row.letter,row.loss,row.unknown="DE","D",net,false
-        row.priceSource=quote.deSource or "Expected disenchant materials"
-        row.reason="Expected disenchant materials after costs: "..BS.Money(net)..
-            "; gain over selling: "..BS.Money(net-sale)..". The game checks item eligibility and Enchanting skill."
-    end
-end
-
-function BS.Scan()
-    if not BS.initialized then return end
+-- Refresh the same physical decisions for normal scans and action validation.
+-- Validation needs fresh facts, but repainting every open view inside a click
+-- can rebuild the selection that the player is in the middle of confirming.
+local function refreshDecisions()
     BS.RebuildQuestNeeds()
     local rows, bySlot, free, total = {}, {}, 0, 0
     for _, bag in ipairs(Bags()) do
@@ -246,8 +227,14 @@ function BS.Scan()
         rows[#rows+1], bySlot[item.bag .. ":" .. item.slot] = row, row
     end
     BS.rows, BS.bySlot, BS.context, BS.free, BS.total = rows, bySlot, ctx, free, total
-    if BS.BankPlanner then BS.BankPlanner.Refresh(); BS.BankPlanner.UpdateWindow() end
-    BS.ranked = BS.Rank(rows, free == 0)
+    if BS.BankPlanner then BS.BankPlanner.Refresh() end
+    BS.ranked = BS.Rank(BS.rows, free == 0)
+end
+
+function BS.Scan()
+    if not BS.initialized then return end
+    refreshDecisions()
+    if BS.BankPlanner then BS.BankPlanner.UpdateWindow() end
     BS.NotifyDecisionsChanged()
     if BS.UpdateBroker then BS.UpdateBroker() end
     if BS.UpdateReview then BS.UpdateReview() end
@@ -326,7 +313,6 @@ function BS.ValidateTarget(target, selling, providerOverride, reviewOnly)
     if selling and not BS.atVendor then return nil, "A vendor must be open." end
     -- Re-read both requirements and actual bag counts at the click/confirmation:
     -- two previously spare stacks cannot both consume the same quest reserve.
-    BS.RebuildQuestNeeds()
     local item = BS.ReadItem(target.bag, target.slot)
     if not item or item.id ~= target.id or item.link ~= target.link or item.count ~= target.count or
         (target.guid and target.guid ~= item.guid) or
@@ -334,22 +320,13 @@ function BS.ValidateTarget(target, selling, providerOverride, reviewOnly)
         return nil, "That stack changed. Refresh and choose it again."
     end
     if item.locked then return nil, "That stack is locked; wait and try again." end
-    local plannedRow
-    if BS.BankPlanner and (BS.BankPlanner.Active() or BS.BankPlanner.sender) then
-        BS.Scan()
-        local pick=BS.BankPlanner.Lookup(item.bag,item.slot,item.id,item.link,item.count)
-        if pick then plannedRow=BS.bySlot[item.bag..":"..item.slot] end
-        if pick and (pick.keep>0 or pick.letter=="?" or (selling and pick.letter=="A")) then
-            return nil, "Check Bank Plan for this stack. "..BS.BankPlanner.Explain(pick)
-        end
+    refreshDecisions()
+    local current,pick=BS.Decision(item.bag,item.slot,item.id,item.link,item.count,item.guid)
+    if not current then return nil, "That stack changed. Refresh and choose it again." end
+    if current.split then return nil, "Split this stack before selling or dropping its surplus." end
+    if pick and (pick.keep>0 or pick.letter=="?" or (selling and pick.letter=="A")) then
+        return nil, "Check Bank Plan for this stack. "..BS.BankPlanner.Explain(pick)
     end
-    local context = {}
-    for key,value in pairs(BS.context or {ignored=BS.char.ignored}) do
-        if key~="supplies" and key~="bankSurplus" then context[key]=value end
-    end
-    context.level = UnitLevel("player")
-    BS.BuildSupplyContext(BS.ReadCarriedItems(),context)
-    local current = plannedRow or BS.EvaluateUsingProvider(item, context, BS.db)
     if target.obsoleteQuest and not current.obsoleteQuest then
         return nil,"That item's obsolete-quest advice changed. Refresh and review it again."
     end
@@ -545,6 +522,8 @@ SlashCmdList.BAGSTEWARD = function(input)
     cmd = (cmd or ""):lower()
     if cmd == "options" then BS.OpenOptions()
     elseif cmd == "bank" or cmd == "bankplan" then BS.OpenBankPlan()
+    elseif cmd == "audit" then BS.ShowPlanReport()
+    elseif cmd == "why" then BS.ShowPlanReport(arg)
     elseif cmd == "triage" then BS.OpenReview("manual",false); BS.SetReviewFilter("Triage keeps")
     elseif cmd == "quests" or cmd == "leftovers" then BS.OpenReview("manual",false); BS.SetReviewFilter("Quest leftovers")
     elseif cmd == "mail" then BS.OpenReview("manual",false); BS.SetReviewFilter("Send to alt")
@@ -555,11 +534,12 @@ SlashCmdList.BAGSTEWARD = function(input)
         else BS.Print("Use /bstew restore <itemID>.") end
     elseif cmd == "resetposition" then BS.char.position = nil; BS.ResetPosition()
     elseif cmd == "status" then
+        BS.Print(BS.BankPlanner.StatusText())
         BS.Print(string.format("%d stacks; %d/%d general slots free. Auctionator %s; TSM %s.",
             #BS.rows, BS.free or 0, BS.total or 0, Auctionator and "available" or "absent",
             TSM_API and "available" or "absent") .. " " .. (BS.questStatus or "Quest sources not scanned."))
     elseif cmd == "" then BS.ToggleReview()
-    else BS.Print("/bstew, triage, bank, mail, quests, options, refresh, status, restore <itemID>, resetposition. Keep filter lists ignores.") end
+    else BS.Print("/bstew, triage, bank, mail, quests, options, refresh, status, audit, why <item or bag:slot>, restore <itemID>, resetposition. Keep filter lists ignores.") end
 end
 
 -- BEGIN STEWARD SHORT COMMANDS 20261203

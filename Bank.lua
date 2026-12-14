@@ -1,7 +1,7 @@
 local _, BS = ...
 local function key(item) return tostring(item.bag)..":"..tostring(item.slot) end
-local function mark(ctx,item,reason)
-    ctx.bankSurplus[key(item)]={id=item.id,link=item.link,guid=item.guid,reason=reason}
+local function mark(ctx,item,source,reason)
+    ctx.bankSurplus[key(item)]={id=item.id,link=item.link,guid=item.guid,reason=reason,source=source}
 end
 local function read(fn,...)
     if type(fn)~="function" then return nil end
@@ -22,7 +22,7 @@ local function recipeContext()
                 local id=data[3][i]
                 if type(id)=="number" then
                     recipeIndex[id]=recipeIndex[id] or {}
-                    recipeIndex[id][#recipeIndex[id]+1]={spell=spell,data=data}
+                    recipeIndex[id][#recipeIndex[id]+1]={spell=spell,data=data,quantity=data[3][i+1]}
                 end
             end
         end
@@ -64,7 +64,7 @@ local function recipeUse(item,ctx)
                 local at=tonumber(read(book.api.LearnAt,spell)) or tonumber(thresholds[1]) or 0
                 if not future or at<future.at or at==future.at and spell<future.spell then
                     local name=read(C_Spell and C_Spell.GetSpellName,spell) or read(GetSpellInfo,spell) or ("recipe "..spell)
-                    future={spell=spell,at=at,text="Unlearned "..(book.names[line] or "profession").." recipe: "..name..
+                    future={spell=spell,at=at,rank=rank,quantity=entry.quantity,text="Unlearned "..(book.names[line] or "profession").." recipe: "..name..
                         (at>0 and (" (skill "..at..").") or ".")}
                 end
             else unknown=true end
@@ -116,22 +116,34 @@ local function futureReason(row,item,ctx)
     local bag=keep.bag
     if not row.questKeep and type(bag)=="table" and bag.keep==true and bag.spare==true then
         if item.bound==true or bag.reason=="bank" then
-            return "Spare bag for this character's bank. Soulbound bags cannot be mailed to an alt."
+            return "Spare bag for this character's bank. Soulbound bags cannot be mailed to an alt.","spareBag",1
         end
-        return "Spare bag for bank storage or an alt; not an upgrade for your equipped bags."
+        return "Spare bag for bank storage or an alt; not an upgrade for your equipped bags.","spareBag",1
     end
     local recipe=ctx.recipeUses and ctx.recipeUses[item.id]
     if recipe and recipe.known then return end
     local trade=keep.stock or keep.why and (keep.why.kind=="trade" or keep.why.kind=="recipe")
-    if recipe and recipe.future and trade then return recipe.future.text end
+    if recipe and recipe.future and trade then
+        local f=recipe.future
+        return f.text,"futureRecipe",f.quantity,1+math.max(0,f.at-f.rank),"recipe:"..f.spell
+    end
     if trade and (not recipe or recipe.unknown) then return end
     local moon=keep.darkmoon
     if moon and not moon.handIn then
         if moon.level and moon.level>(ctx.level or UnitLevel("player")) then
-            return "Darkmoon Faire turn-in for a future level (requires "..moon.level..")."
-        elseif ctx.faireAvailable==false then return "Darkmoon Faire is not up; store this turn-in until it returns." end
+            return "Darkmoon Faire turn-in for a future level (requires "..moon.level..").",
+                "faire",moon.count,1+moon.level-(ctx.level or UnitLevel("player")),"faire:"..tostring(moon.quest)
+        elseif ctx.faireAvailable==false then
+            return "Darkmoon Faire is not up; store this turn-in until it returns.","faire",moon.count,2,"faire:"..tostring(moon.quest)
+        end
     end
-    return BS.FutureQuestReason and BS.FutureQuestReason(item,row.facts,ctx)
+    if BS.FutureQuestReason then
+        local reason,quest=BS.FutureQuestReason(item,row.facts,ctx)
+        if reason then
+            local levels=quest and quest.level and math.max(0,quest.level-(ctx.level or UnitLevel("player"))) or 0
+            return reason,"futureQuest",quest and quest.amount,1+levels,quest and ("quest:"..quest.id)
+        end
+    end
 end
 
 local function transferableBagSize(item, facts)
@@ -161,7 +173,7 @@ function BS.IsAltBagExcluded(item)
     return BS.char.altMailExclusions[identity]==true
 end
 function BS.AltUpgrade(row)
-    return row and (row.altBagUpgrade or row.altEquipmentUpgrade or row.altRecipe)
+    return row and (row.altBagUpgrade or row.altEquipmentUpgrade or row.altRecipe or row.altMaterial)
 end
 
 function BS.SetAltBagExcluded(row,exclude)
@@ -372,14 +384,15 @@ function BS.BuildBankContext(items,ctx)
                     local best=ctx.supplies and ctx.supplies.best[pool]
                     -- Store useful equal-tier spares, not outgrown consumables.
                     if best and info.strength>=best.strength then
-                        mark(ctx,item,"Useful spare supply; a working stack stays in your bags.")
+                        mark(ctx,item,"spareSupply","Useful spare supply; a working stack stays in your bags.")
                         break
                     end
                 end
             end
             local stock=keep.stock
             local skills=facts.uses and facts.uses.reagentSkills
-            if item.classID==7 and stock and (stock.every or tonumber(stock.cap))
+            if item.classID==7 and not (ctx.materialClaims and ctx.materialClaims[key(item)])
+                and stock and (stock.every or tonumber(stock.cap))
                 and type(skills)=="table" and #skills>0 then
                 local group=materials[item.id] or {items={},need=tonumber(stock.cap)}
                 materials[item.id]=group;group.items[#group.items+1]=item
@@ -398,47 +411,48 @@ function BS.BuildBankContext(items,ctx)
         local carried=0
         for _,item in ipairs(group.items) do
             if carried<required then carried=carried+item.count
-            else mark(ctx,item,"Surplus crafting material; working stock stays in your bags.") end
+            else mark(ctx,item,"spareMaterial","Surplus crafting material; working stock stays in your bags.") end
         end
     end
 end
 
-function BS.ApplyBankDecision(row,item,ctx)
+-- Classify ItemTree's reason for holding an item before deciding its destination.
+-- A future use and the provider Keep it explains are the same demand.
+function BS.BankClaims(claims,row,item,ctx)
     if BS.IsAltBagExcluded(item) then
-        row.verdict,row.letter,row.protectedByProvider,row.altMailExcluded="Keep","K",true,true
-        row.reason="You chose to keep this item here. Manage it in Send to alt."
-        return
+        claims[#claims+1]={kind="excluded",route="Keep",reason="You chose to keep this item here. Manage it in Send to alt.",
+            fields={altMailExcluded=true,protectedByProvider=true}}
     end
     if ctx.banked and ctx.banked[item.id] then
-        row.verdict,row.letter,row.bankKeep="Bank","B",true
-        row.reason="You chose Keep in bank / bank alt."
-        return
+        claims[#claims+1]={kind="manualBank",route="Bank",reason="You chose Keep in bank / bank alt.",
+            fields={bankKeep=true}}
     end
-    if ctx.ignored and ctx.ignored[item.id] or row.protectedTool or row.supplyReserve or item.questUse then return end
-    if item.questID and BS.questNeeds and BS.questNeeds.active and BS.questNeeds.active[item.questID] then return end
+    if item.questUse and item.questUse.blocked~=false or
+        item.questID and BS.questNeeds and BS.questNeeds.active and BS.questNeeds.active[item.questID] then return end
     local location=key(item)
     local upgrade=(ctx.altBagUpgrades and ctx.altBagUpgrades[location]) or
         (ctx.altEquipmentUpgrades and ctx.altEquipmentUpgrades[location])
-    if upgrade and BS.ActiveEvaluator()=="practical" and not row.questKeep and item.bound==false
+    if upgrade and BS.ActiveEvaluator()=="practical" and item.bound==false
         and upgrade.id==item.id and upgrade.link==item.link and (not upgrade.guid or upgrade.guid==item.guid)
         and (upgrade.recipient.kind~="equipment" or transferableEquipment(item,row.facts)) then
-        row.verdict,row.letter,row.protectedByProvider="Send to alt","M",true
-        row.reason=upgrade.reason
-        if upgrade.recipient.kind=="equipment" then row.altEquipmentUpgrade=upgrade.recipient
-        else row.altBagUpgrade=upgrade.recipient end
-        return
+        local fields={protectedByProvider=true}
+        if upgrade.recipient.kind=="equipment" then fields.altEquipmentUpgrade=upgrade.recipient
+        else fields.altBagUpgrade=upgrade.recipient end
+        claims[#claims+1]={kind="transfer",route="Send to alt",recipient=upgrade.recipient,
+            reason=upgrade.reason,fields=fields}
     end
-    local later=futureReason(row,item,ctx)
-    if later then
-        row.verdict,row.letter,row.bankKeep,row.reason="Bank","B",true,later
-        row.questKeep=nil
-        return
+
+    local reason,source,units,depth,demandKey=futureReason(row,item,ctx)
+    if not reason then
+        local spare=ctx.bankSurplus and ctx.bankSurplus[location]
+        if spare and spare.id==item.id and spare.link==item.link and (not spare.guid or spare.guid==item.guid) then
+            reason,source=spare.reason,spare.source
+        end
     end
-    if row.questKeep then return end
-    local reserve=ctx.bankSurplus and ctx.bankSurplus[key(item)]
-    if reserve and reserve.id==item.id and reserve.link==item.link and
-        (not reserve.guid or reserve.guid==item.guid) then
-        row.verdict,row.letter,row.bankKeep="Bank","B",true
-        row.reason=reserve.reason
+    if reason then
+        claims[#claims+1]={kind="storage",route="Bank",reason=reason,source=source,units=units or item.count,
+            depth=depth or 1,demandKey=demandKey,demandUnits=units,
+            evidence=source~="spareBag" or item.bound==true or row.facts.keep.bag.reason=="bank",fields={bankKeep=true}}
+        return true
     end
 end

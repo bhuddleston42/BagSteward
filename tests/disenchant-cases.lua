@@ -22,7 +22,10 @@ return function(BS,t)
     local function row()return BS.bySlot["0:1"]end
     local function event(name,...)BS.events.scripts.OnEvent(BS.events,name,...)end
     local r=reset()
-    check(r.letter=="D" and r.verdict=="DE" and r.loss==807,"default evaluator recommends modeled materials value")
+    local expected = 1000 * BS.db.deRealization * (1 - BS.db.ahCut)
+        - (600 + 8 * (UnitLevel("player") - 1)^2) * BS.db.deSeconds / 3600
+    check(r.letter=="D" and r.verdict=="DE" and math.abs(r.loss-expected)<.001,
+        "default evaluator prices disenchant time at this character's level")
     check(BS.BadgeLetter(t.facts[7],t.items[1],0,1)=="D","exact-slot badge shares the D decision")
     local incoming=BS.LootAppraisal({id=7,link="item:7",name="Spare green weapon",quantity=1})
     check(incoming.letter=="D" and incoming.loss==r.loss,"incoming loot and carried gear use the same DE eligibility and valuation")

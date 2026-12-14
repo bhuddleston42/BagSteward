@@ -107,6 +107,94 @@ function BS.SupplyInfo(item, facts, ctx)
 end
 
 local function Slot(item) return tostring(item.bag)..":"..tostring(item.slot) end
+
+local function stackBefore(a,b)
+    if a.count~=b.count then return a.count>b.count end
+    if a.bag~=b.bag then return a.bag<b.bag end
+    return a.slot<b.slot
+end
+
+-- A known quest bill covers units across the bags once. Checking only whether
+-- each whole stack can be removed would mark every copy spare when two stacks
+-- each contain enough for the same turn-in.
+local function questReserves(items)
+    local result,groups={},{}
+    for _,item in ipairs(items) do
+        local use=item.questUse
+        if use and type(use.required)=="number" and use.required>0 then
+            local group=groups[item.id] or {}
+            group[#group+1]=item
+            groups[item.id]=group
+        end
+    end
+    for _,group in pairs(groups) do
+        table.sort(group,stackBefore)
+        local remaining=group[1].questUse.required
+        for _,item in ipairs(group) do
+            local quantity=math.min(item.count,remaining)
+            result[Slot(item)]={id=item.id,link=item.link,count=item.count,quantity=quantity}
+            remaining=remaining-quantity
+        end
+    end
+    return result
+end
+
+function BS.QuestReserveUnits(item,ctx,cfg,storage)
+    if not cfg.ignoreQuest or (ctx.releasedQuestKeeps and ctx.releasedQuestKeeps[item.id]) then return end
+    if item.questUse then
+        if item.permanentQuest or item.classID==12 then return item.count end
+        local entry=ctx.questReserves and ctx.questReserves[Slot(item)]
+        if entry and entry.id==item.id and entry.link==item.link and entry.count==item.count then
+            return entry.quantity
+        end
+        return item.questUse.blocked and item.count or nil
+    end
+    if BS.IsQuestKept(item,cfg,ctx.releasedQuestKeeps) and
+        (not storage or item.permanentQuest or (item.questID and BS.questNeeds and BS.questNeeds.active and BS.questNeeds.active[item.questID])) then
+        return item.count
+    end
+end
+
+local professionSource
+local function professionReserves(items,ctx)
+    local result = {}
+    local source = ProfessionStewardAPI
+    if not (source and source.GetMaterialReservations) then return result end
+    if source ~= professionSource and source.OnMaterialPlansChanged then
+        source.OnMaterialPlansChanged(function() BS.QueueScan() end)
+        professionSource = source
+    end
+    local needs, stacks = source.GetMaterialReservations(), {}
+    for _, item in ipairs(items) do
+        if needs[item.id] then
+            local group = stacks[item.id] or {}
+            group[#group+1] = item
+            stacks[item.id] = group
+        end
+    end
+    for id, group in pairs(stacks) do
+        table.sort(group,stackBefore)
+        local need = needs[id]
+        local remaining = need.quantity
+        for _, item in ipairs(group) do
+            if remaining<=0 then break end
+            local alreadyClaimed=BS.QuestReserveUnits(item,ctx,BS.db or BS.defaults) or 0
+            local quantity=math.min(remaining,item.count-alreadyClaimed)
+            if quantity>0 then
+                result[Slot(item)]={id=id,link=item.link,count=item.count,quantity=quantity,project=need.project}
+                remaining=remaining-quantity
+            end
+        end
+    end
+    return result
+end
+
+function BS.ProfessionReserve(item,ctx)
+    if item.bag == nil or item.slot == nil then return end
+    local row = ctx.professionReserves and ctx.professionReserves[Slot(item)]
+    if row and row.id == item.id and row.link == item.link and row.count == item.count then return row end
+end
+
 local function Better(a,b)
     if not b or a.strength~=b.strength then return not b or a.strength>b.strength end
     if a.item.count~=b.item.count then return a.item.count>b.item.count end
@@ -114,9 +202,52 @@ local function Better(a,b)
     return a.item.slot<b.item.slot
 end
 
+-- ItemTree reports one material requirement for the character. Share it
+-- between carried stacks, crediting the project's overlapping profession use.
+local function materialClaims(items,ctx)
+    local groups,result={},{}
+    for _,item in ipairs(items) do
+        local facts=item.supplyFacts
+        local keep=facts and facts.keep
+        if item.classID==7 and keep and not (keep.always or keep.off or keep.never or keep.camp or keep.toy
+            or keep.action and keep.action.now) then
+            local parts=keep.upToParts or {}
+            local route=facts.route and tonumber(facts.route.need)
+            if (tonumber(parts.route) or 0)>0 then route=parts.route end
+            local crates=tonumber(parts.crates) or 0
+            if route==nil and not (facts.quests and facts.quests.keepUpTo) then route=tonumber(keep.need) end
+            if (route or 0)>0 or crates>0 or (tonumber(parts.stock) or 0)>0
+                or route==0 and facts.route and facts.route.needed then
+                local group=groups[item.id] or {items={},route=0,crates=0,project=0}
+                groups[item.id]=group
+                group.route=math.max(group.route,route or 0,tonumber(parts.stock) or 0,tonumber(keep.stock and keep.stock.cap) or 0)
+                group.crates=math.max(group.crates,crates)
+                local project=BS.ProfessionReserve(item,ctx)
+                group.project=group.project+(project and project.quantity or 0)
+                group.items[#group.items+1]=item
+            end
+        end
+    end
+    for _,group in pairs(groups) do
+        table.sort(group.items,stackBefore)
+        local remaining=math.max(0,group.route-group.project)+group.crates
+        for _,item in ipairs(group.items) do
+            local project=BS.ProfessionReserve(item,ctx)
+            local used=(project and project.quantity or 0)+(BS.QuestReserveUnits(item,ctx,BS.db or BS.defaults) or 0)
+            local units=math.min(remaining,math.max(0,item.count-used))
+            result[Slot(item)]={id=item.id,link=item.link,count=item.count,quantity=units,
+                route=group.route,crates=group.crates}
+            remaining=remaining-units
+        end
+    end
+    return result
+end
+
 function BS.BuildSupplyContext(items, ctx)
     local supplies = {best={}, reserves={}}
     ctx.supplies = supplies
+    ctx.questReserves = questReserves(items)
+    ctx.professionReserves = professionReserves(items,ctx)
     if BS.ActiveEvaluator()~="practical" then return end
     ctx.petFood=PetContext()
     for _, item in ipairs(items) do
@@ -149,6 +280,7 @@ function BS.BuildSupplyContext(items, ctx)
         end
         reserve.pools[#reserve.pools+1] = labels[pool] or best.label or "restoration potion (type unknown)"
     end
+    ctx.materialClaims=materialClaims(items,ctx)
     if BS.BuildBankContext then BS.BuildBankContext(items,ctx) end
 end
 

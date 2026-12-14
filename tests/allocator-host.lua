@@ -1,0 +1,391 @@
+local source = assert(arg[1], "pass the Bag Steward directory")
+local bs = {}
+local noop = function() end
+local player = "Player-42-1"
+local peer = "Player-42-2"
+local owner, artisan
+time = function() return 1000000 end
+UnitGUID = function() return player end
+UnitName = function() return "Keeper" end
+UnitLevel = function() return 25 end
+UnitFactionGroup = function() return "Alliance" end
+GetRealmName = function() return "Fixture" end
+GetMoney = function() return 200000 end
+InCombatLockdown = function() return false end
+CursorHasItem = function() return false end
+CreateFrame = function() return {RegisterEvent=noop, SetScript=noop} end
+StaticPopupDialogs, SlashCmdList = {}, {}
+for _,name in ipairs({"Engine","QuestNeeds","Providers","Supplies","Bank","Core","Integrations",
+    "BankRecipeRanks","BankPlan","BankPlanHost","BankPlanUI","PlanDetails"}) do
+    assert(loadfile(source.."/"..name..".lua"))("BagSteward", bs)
+end
+
+local function eq(actual, expected, label)
+    assert(actual == expected, label..": expected "..tostring(expected)..", got "..tostring(actual))
+end
+local function actor(guid, name)
+    return {guid=guid, name=name, realm="Fixture", faction="Alliance", skills={}, recipes={}, skillsAt=time(),
+        quests={at=time(),items={}}, bank={at=time(),items={}}, bags={at=time(),items={}}}
+end
+owner, artisan = actor(player, "Keeper"), actor(peer, "Artisan")
+AltSteward = {db={}, Characters=function() return {owner,artisan} end, Inventory=function(c,k) return c[k] end}
+
+local orders, reservations, prices = {}, {}, {}
+MailStewardOrderAPI = {MaterialStatus=function() return {bankGUID=player} end,
+    OpenOrders=function() return orders end}
+ProfessionStewardAPI = {GetMaterialReservations=function() return reservations end}
+bs.GetQuote = function(i) return {vendorBuy=prices[i.id]} end
+local facts, carried, bankSlots = {}, {}, 2
+ItemTreeAPI = {version=1, GetItemFacts=function(id) return facts[id] or {known=true,keep={tags={"vendor"}}} end}
+Auctionator = {} -- Make the test quotes available through the normal provider adapter.
+local function item(id, count, slot)
+    return {id=id, bag=0, slot=slot, count=count, name="Material "..id, link="item:"..id,
+        guid="g"..id.."-"..slot, quality=1, loaded=true, bound=false, equipLoc="", classID=7,
+        subClassID=0, maxStack=20, vendor=10, requiredLevel=1, revision=0}
+end
+local function size(bag)
+    if bag == -1 then return bankSlots end
+    return bag == 0 and 12 or 0
+end
+C_Container = {GetContainerNumSlots=size, GetContainerNumFreeSlots=function(bag)
+    return bag==0 and 12-#carried or size(bag),0 end}
+C_QuestLog = {GetNumQuestLogEntries=function() return 0 end}
+C_Container.GetContainerItemInfo = function(bag,slot)
+    local i=bag==0 and carried[slot]
+    if i then return {itemID=i.id,stackCount=i.count,hyperlink=i.link,isBound=i.bound,quality=i.quality} end
+end
+C_Item = {GetItemInfo=function(link)
+    for _,i in ipairs(carried) do
+        if i.link==link then
+            return i.name,i.link,i.quality,1,i.requiredLevel,"Trade Goods","Material",i.maxStack,
+                i.equipLoc,1,i.vendor,i.classID,i.subClassID,0
+        end
+    end
+end, GetItemGUID=function(loc) return carried[loc.slot].guid end}
+ItemLocation = {CreateFromBagAndSlot=function(_,bag,slot) return {bag=bag,slot=slot} end}
+local questObjective
+C_QuestLog.GetNumQuestLogEntries=function() return questObjective and 1 or 0 end
+C_QuestLog.GetInfo=function() return {questID=512,title="An active collection request"} end
+C_QuestLog.GetQuestObjectives=function() return {questObjective} end
+bs.db, bs.char = bs.Copy(bs.defaults), {banked={},ignored={},releasedKeeps={},releasedQuestKeeps={}}
+bs.initialized, bs.atVendor = true, true
+local p = bs.BankPlanner
+p.atBank = true
+p.Settings().slots = 0
+
+local paint, painted
+Baganator = {API={RegisterCornerWidget=function(_,_,callback) paint=callback end}}
+bs.RegisterBaganator()
+local function compareViews(i)
+    local row, allocation = bs.Decision(i.bag,i.slot,i.id,i.link,i.count,i.guid)
+    assert(row and row == allocation and row == bs.bySlot[i.bag..":"..i.slot],
+        "the bag, planner and slot lookup must publish the identical allocation")
+    local mark, split = bs.BadgeLetter(nil,{itemID=i.id,hyperlink=i.link,stackCount=i.count},i.bag,i.slot,true)
+    eq(mark, row.letter, "Daylight badge")
+    eq(not not split, not not row.split, "Daylight split marker")
+    assert(paint({label={SetText=function(_,t) painted=t end}}, {itemID=i.id,itemLink=i.link,
+        stackCount=i.count,itemLocation={bagID=i.bag,slotIndex=i.slot}}))
+    eq(painted,bs.BadgeText(row),"Baganator badge")
+    return row
+end
+-- Baganator gets its display link from Syndicator's cache and its GUID from
+-- the live slot. A level-up can change the link without changing the stack.
+do
+    local reagent = item(2835,20,1)
+    local sibling = item(2835,2,2)
+    local staleLink = "|cnIQ1:|Hitem:2835::::::::16:1489:::::::::|h[Rough Stone]|h|r"
+    reagent.link = staleLink:gsub(":16:",":17:")
+    reagent.bag, sibling.link = 5, reagent.link
+    local previousEnum, slots, read, guid = Enum, C_Container.GetContainerNumSlots,
+        C_Container.GetContainerItemInfo, C_Item.GetItemGUID
+    Enum = {BagIndex={ReagentBag=5}}
+    carried = {reagent, sibling}
+    C_Container.GetContainerNumSlots = function(bag) return bag==5 and 1 or slots(bag) end
+    C_Container.GetContainerItemInfo = function(bag,slot)
+        local i = bag==5 and slot==1 and reagent or bag==0 and slot==2 and sibling
+        if i then return {itemID=i.id,stackCount=i.count,hyperlink=i.link,isBound=false} end
+    end
+    C_Item.GetItemGUID = function(loc)
+        return (loc.bagID or loc.bag)==5 and reagent.guid or sibling.guid
+    end
+    bs.Scan()
+    local row=assert(bs.Decision(5,1,reagent.id,reagent.link,20,reagent.guid))
+    local frame={label={SetText=function(_,t) painted=t end}}
+    local details={itemID=reagent.id,itemLink=staleLink,itemCount=22,guid=reagent.guid,
+        itemLocation={bagID=5,slotIndex=1}}
+    assert(paint(frame,details),"cached display link and grouped count must not hide the mining-pack badge")
+    eq(painted,bs.BadgeText(row),"the visible physical stack supplies its badge")
+    assert(bs.Decision(0,2,sibling.id,sibling.link,2,sibling.guid),"same item in a second bag")
+    details.guid=sibling.guid
+    assert(not paint(frame,details),"a different physical stack cannot inherit the badge")
+    details.guid=reagent.guid
+    reagent.count=19
+    assert(not paint(frame,details),"a changed quantity must wait for a new appraisal")
+    reagent.count=20
+    details.guid=nil
+    assert(not paint(frame,details),"unverified cached link and count must not match by ID alone")
+    Enum,C_Container.GetContainerNumSlots,C_Container.GetContainerItemInfo,C_Item.GetItemGUID=previousEnum,slots,read,guid
+    carried={}
+end
+-- The broker and both bag displays consume a real scan of the shaman spell tools.
+do
+    bs.broker = {}
+    for slot, id in ipairs({5175, 5176, 5177, 5178}) do
+        carried[slot] = item(id, 1, slot)
+        bs.char.releasedKeeps[id] = true
+    end
+    bs.Scan()
+    eq(bs.broker.text, "All kept", "totems alone never become broker advice")
+    for _, i in ipairs(carried) do
+        eq(bs.Decision(i.bag,i.slot,i.id).localKeep, 1, "protect the spell tool")
+        eq(bs.BadgeLetter(nil,{itemID=i.id},i.bag,i.slot,true), nil, "no Daylight totem badge")
+        eq(paint({}, {itemID=i.id,itemLocation={bagID=i.bag,slotIndex=i.slot}}), false, "no Baganator totem badge")
+        bs.char.releasedKeeps[i.id] = nil
+    end
+    carried[5] = item(881051,1,5)
+    bs.Scan()
+    eq(#bs.ranked, 1, "only the ordinary stack can free space")
+    eq(bs.ranked[1].item.id, 881051, "ordinary item still eligible")
+    assert(bs.broker.text:find(carried[5].name,1,true), "broker must name the eligible stack")
+    bs.broker, carried = nil, {}
+end
+local mail
+if arg[2] then
+    mail = {Config={}, Valuation={HardKeep=function() return false end,K={notWorth="notWorth"}},
+        Characters={CleanSpaces=function(s) return s end}}
+    mail.On = noop
+    mail.Util = {Call=noop,Signal=function() return {Add=noop,Fire=noop} end}
+    assert(loadfile(arg[2].."/Engine/Bags.lua"))("DaylightOutgoingMail",mail)
+    assert(loadfile(arg[2].."/StewardBridge.lua"))("DaylightOutgoingMail",mail)
+    mail.PrepareStewardMail()
+end
+local function mailPart(i, row)
+    local slot={bag=i.bag,slot=i.slot,count=i.count,itemGUID=i.guid}
+    local group={itemID=i.id,link=i.link,count=i.count,stacks=1,bound=false,slots={slot}}
+    local part=mail.StewardMailGroups({group})[1]
+    local current = bs.Decision(i.bag,i.slot,i.id,i.link,i.count,i.guid)
+    eq(current.letter,row.letter,"rechecking an unchanged physical stack keeps its recommendation")
+    eq(part.sharedRows[1],current,"mail groups must share the latest published physical decision")
+    slot.itemGUID="replaced-physical-stack"
+    local reused=mail.StewardMailGroups({group})[1]
+    eq(reused.sharedRows[1].verdict,"Review","a reused slot must not inherit the former decision")
+    slot.itemGUID=i.guid
+    return part
+end
+local function routes(row)
+    local counts, total = {}, 0
+    for _,part in ipairs(assert(row.allocations,"expected a resolved physical stack")) do
+        assert(part.units>0 and part.units==math.floor(part.units))
+        counts[part.route] = (counts[part.route] or 0) + part.units
+        total = total + part.units
+    end
+    eq(total,row.item.count,"route quantities exhaust exactly this stack")
+    return counts
+end
+
+-- One physical stack supplies two different characters. Neither the local
+-- crafting reservation nor the banker's explicit order may erase the other.
+do
+    local reagent=881041
+    carried={item(reagent,20,1),item(reagent,20,2),item(reagent,19,3),item(reagent,3,4)}
+    facts[reagent]={known=true,route={needed=true,need=41},keep={byUse=true,tags={"keep"}}}
+    reservations[reagent]={quantity=6,project="Assembly"}
+    bs.Scan()
+    local held,sale=0,0
+    for _,i in ipairs(carried) do
+        local counts=routes(compareViews(i))
+        held=held+(counts.Keep or 0)
+        sale=sale+(counts.Vendor or 0)
+    end
+    eq(held,41,"one material estimate for all four stacks, including active project units")
+    eq(sale,21,"surplus follows ordinary appraisal")
+    facts[reagent].keep.upToParts={route=41,crates=40}
+    bs.Scan()
+    local total=0
+    for _,i in ipairs(carried) do total=total+compareViews(i).localKeep end
+    eq(total,62,"an independent carried crate makes all 62 useful")
+    reservations[reagent],facts[reagent]=nil,nil
+end
+
+local id = 881019
+carried = {item(id,17,1)}
+reservations[id] = {quantity=6,project="Jeweler's project"}
+orders = {{fulfiller=true,requesterGUID=peer,requester="Artisan",itemID=id,remaining=7}}
+bs.Scan()
+local row = compareViews(carried[1])
+local n = routes(row)
+eq(n.Keep,6,"stock reserved for the local active project")
+eq(n.Bank,7,"stock owed for another character's explicit order")
+eq(n.Vendor,4,"independent sale quantity after both commitments")
+eq(row.split,true,"mixed stack gets a split marker")
+local ok, reason = bs.ValidateTarget(carried[1],true,true)
+assert(not ok and reason:lower():find("split",1,true),"vendor override must require splitting first")
+if mail then
+    local recommendation = mail.StewardMailDecision(mailPart(carried[1],row),{}, {})
+    eq(recommendation.action,"keep","mailbox holds mixed stack until split")
+end
+
+-- A shortage must fund the explicit order first even when the local
+-- profession API already reserved more units than can remain in the stack.
+carried = {item(id,9,1)}
+bs.Scan()
+local scarce = routes(compareViews(carried[1]))
+eq(scarce.Bank,7,"open order outranks the current project under scarcity")
+eq(scarce.Keep,2,"current project uses only what remains after the order")
+eq(scarce.Vendor,nil,"no sale while commitments exceed stock")
+
+-- The same requirements across differently sized physical stacks must not be
+-- duplicated. They still share a total of six personal and seven ordered units.
+carried = {item(id,8,1),item(id,9,2)}
+bs.Scan()
+local all = {}
+for _,i in ipairs(carried) do
+    for action,allocated in pairs(routes(compareViews(i))) do
+        all[action] = (all[action] or 0) + allocated
+    end
+end
+eq(all.Keep,6,"local project across two stacks")
+eq(all.Bank,7,"one order across two stacks")
+eq(all.Vendor,4,"sale surplus across two stacks")
+
+-- Neither of two ten-unit stacks is individually indispensable for an
+-- eight-unit quest. The actual quest-log adapter must still reserve eight
+-- units once, then find seven independent units for the active profession.
+orders = {}
+reservations[id] = {quantity=7,project="Another craft"}
+carried = {item(id,10,1),item(id,10,2)}
+questObjective = {type="item",itemID=id,numRequired=8,text="Material: 0/8"}
+bs.Scan()
+local protected, quest, project, surplus = 0, 0, 0, 0
+for _,i in ipairs(carried) do
+    local decision=compareViews(i)
+    local counts=routes(decision)
+    protected=protected+(counts.Keep or 0)
+    surplus=surplus+(counts.Vendor or 0)
+    for _,part in ipairs(decision.allocations) do
+        if part.claim and part.claim.kind=="quest" then quest=quest+part.units end
+        if part.claim and part.claim.kind=="project" then project=project+part.units end
+    end
+end
+eq(quest,8,"quest log bill counts once across duplicate stacks")
+eq(project,7,"project reserve does not reuse quest stock")
+eq(protected,15,"separate commitments need separate units")
+eq(surplus,5,"only the uncovered surplus remains for sale")
+questObjective=nil
+
+-- With one confirmed recipient and no order, use the same result for the
+-- badge and the mailbox, and validate the recipient and physical quantity.
+orders, reservations = {}, {}
+carried = {item(id,7,1)}
+artisan.quests.items = {{id=73,title="Workshop request", objectives={{type="item",itemID=id,required=7}}}}
+bs.Scan()
+row = compareViews(carried[1])
+eq(row.letter,"M","new recipient replaces former reserve without a stale badge")
+eq(row.altMaterial.name,"Artisan","confirmed recipient")
+if mail then
+    local part = mailPart(carried[1],row)
+    part.result = mail.StewardMailDecision(part,{}, {})
+    eq(part.result.action,"mail","mailbox allows a whole-stack transfer")
+    eq(part.result.to,"Artisan","mailbox selects the planner's recipient")
+    local stack={item=part,itemID=id,link=part.link,count=part.count,slot=1,bag=0}
+    assert(mail.ValidateAltMaterial(stack,"Artisan",false),"confirmed transfer failed to revalidate")
+    assert(not mail.ValidateAltMaterial(stack,"Keeper",false),"wrong recipient passed")
+    carried[1].count=8
+    assert(not mail.ValidateAltMaterial(stack,"Artisan",false),"changed physical stack passed")
+end
+artisan.quests.items={}
+
+-- Two local future-use signals go through the same bank space and prices as
+-- the profession forecast. Both are positive uses and compete for one slot.
+local a, b = 881023, 881029
+for _,material in ipairs({a,b}) do
+    facts[material] = {known=true,keep={marked=true,tags={"keep"},darkmoon={quest=77,level=45,count=1}}}
+end
+carried, bankSlots = {item(a,1,1),item(b,1,2)}, 1
+prices[a], prices[b] = 75, 1700
+bs.Scan()
+eq(compareViews(carried[1]).letter,"V","cheap future-only use loses scarce slot")
+eq(compareViews(carried[2]).letter,"B","costly future-only use wins scarce slot")
+prices[a], prices[b] = prices[b], prices[a]
+bs.Scan()
+eq(compareViews(carried[1]).letter,"B","changing replacement cost changes the winner")
+eq(compareViews(carried[2]).letter,"V","former winner is saleable")
+bankSlots=2
+bs.Scan()
+eq(compareViews(carried[2]).letter,"B","a second free slot covers the other evidenced use")
+-- A later profession step from a different character must compete directly
+-- against a local turn-in, using its recorded depth and its replacement price.
+bankSlots = 1
+facts[b] = nil
+local route = {version=1,at=time(),projects={{line=202,name="Engineering project",stages={
+    {recipe="First craft",materials={}}, {recipe="Second craft",materials={[b]={need=1}}}
+}}}}
+ProfessionStewardAPI.GetMaterialDemand = function(guid) if guid==peer then return route end end
+prices[a], prices[b] = 50, 2000
+bs.Scan()
+eq(compareViews(carried[1]).letter,"V","later expensive project material beats local future use")
+eq(compareViews(carried[2]).letter,"B","one slot funds the recorded later profession stage")
+prices[a], prices[b] = 2000, 50
+bs.Scan()
+eq(compareViews(carried[1]).letter,"B","replacement price reverses cross-source competition")
+eq(compareViews(carried[2]).letter,"V","cheap later stage yields the physical slot")
+route = {version=1,at=time(),projects={}}
+facts, prices = {}, {}
+bs.Scan()
+eq(compareViews(carried[1]).letter,"V","empty space cannot invent demand")
+eq(compareViews(carried[2]).letter,"V","unknown replacement value cannot invent demand")
+print("Normal scan, competing orders and reserves, capacity, prices, bag views and action checks passed.")
+if mail then print("Mail Steward recipient, quantity and split checks passed.") end
+
+-- Read Mail Steward's real same-realm, same-faction order snapshot as a third
+-- character. Independent owners add, while one owner's overlapping uses do not.
+if mail then
+    local testID=881041
+    local third=actor("Player-42-3","Sender")
+    local buyer=actor("Player-42-4","Buyer")
+    AltSteward.Characters=function() return {owner,artisan,third,buyer} end
+    AltSteward.MailRecipients=function() return {owner,artisan,buyer} end
+    local active=third
+    UnitGUID=function() return active.guid end
+    UnitName=function() return active.name end
+    mail.Util.Call=function(fn,...) if fn then return fn(...) end end
+    mail.Util.NameKey=string.lower
+    mail.Util.Store=function(t,k) return t[k] end
+    mail.Characters.Current=function() return active.name,active.realm,active.faction end
+    mail.Config.BankAlt=function() return owner.name end
+    local function order(who,realm,faction,n)
+        return {requesterGUID=who.guid,requester=who.name,realm=realm,faction=faction,
+            bankGUID=owner.guid,bank=owner.name,itemID=testID,remaining=n}
+    end
+    local outstanding=order(buyer,"Fixture","Alliance",8)
+    DaylightOutgoingMailDB={orders={outstanding,order(buyer,"Fixture","Horde",50),
+        order(buyer,"Another","Alliance",50)}}
+    assert(loadfile(arg[2].."/Orders.lua"))("DaylightOutgoingMail",mail)
+    local status=MailStewardOrderAPI.MaterialStatus()
+    eq(#status.ordersBySupplier[player],1,"only eligible orders reach the sender")
+    eq(status.reserved[player][testID],8,"aggregate API remains compatible")
+    status.ordersBySupplier[player][1].remaining=100
+    eq(outstanding.remaining,8,"API returns copies of open orders")
+    route={version=1,at=time(),projects={{line=202,name="Engineering",stages={
+        {recipe="Immediate assembly",materials={[testID]={need=7}}}
+    }}}}
+    carried,bankSlots={item(testID,20,1)},0
+    owner.bank={at=time(),items={{id=testID,count=3}}}
+    bs.db.bankPlanTargets={[player]={floors={[testID]=4}}}
+    p.atBank=false
+    bs.Scan()
+    eq(compareViews(carried[1]).bankUnits,12,"sender credits three banked toward independent seven and eight")
+    eq(p.sender.requests[testID][buyer.guid].ordered,8,"order names its actual requester")
+    outstanding.requesterGUID,outstanding.requester=peer,artisan.name
+    bs.Scan()
+    eq(compareViews(carried[1]).bankUnits,5,"same requester's project and order overlap")
+    outstanding.requesterGUID,outstanding.requester=buyer.guid,buyer.name
+    -- A legacy bank snapshot has known quantities but no physical slot records.
+    -- Both perspectives must credit them against order, floor and total need.
+    active=owner
+    bs.db.bankPlanTargets[player]={bankAt=time(),deposited={[testID]=10},floors={[testID]=12}}
+    MailStewardOrderAPI.OpenOrders=function() return MailStewardOrderAPI.MaterialStatus().ordersBySupplier[player] end
+    bs.Scan()
+    eq(compareViews(carried[1]).bankUnits,5,"banker credits old stock against every overlapping minimum")
+    print("Sender/banker order ownership, old stock totals and Mail Steward scope checks passed.")
+end

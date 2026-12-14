@@ -25,7 +25,7 @@ local function refresh()
     frame.pages:SetText(page.." / "..math.max(1,math.ceil(count/pageSize)))
     frame.prev:SetEnabled(page>1); frame.next:SetEnabled(page*pageSize<count)
     if not plan then
-        frame.status:SetText("Auto follows Mail Steward’s bank alt. Choose On to plan for this character.")
+        frame.status:SetText(P.StatusText())
     elseif plan.freeNow then
         frame.status:SetText(("%s%d free now  •  %d after plan  •  goal %d"):format(
             plan.cached and "Last bank visit: " or "",plan.freeNow,math.max(0,plan.freeAfter),cfg.slots))
@@ -39,8 +39,7 @@ local function refresh()
         local r=index<=count and rows[index]
         b.row=r
         if r then
-            local action=r.keep>0 and r.extra>0 and not r.protected and
-                ("Reserve %d  /  %s %d"):format(r.keep,r.surplusAction,r.extra) or r.verdict
+            local action=r.split and P.AllocationText(r) or r.verdict
             b.label:SetText((r.bank and "Bank" or "Bags").."   "..r.item.name.." ×"..r.item.count)
             b.action:SetText(action)
             b:Show()
@@ -55,9 +54,9 @@ local function refresh()
     end
     frame.save:SetEnabled(id~=nil)
     local detail = active and (active.item.name.."  •  "..(active.bank and "Bank" or "Bag").." "..
-        active.item.bag..", slot "..active.item.slot.."\n"..P.Explain(active)) or
+        active.item.bag..", slot "..active.item.slot.."\n"..P.DecisionText(active,true).."\n"..P.Explain(active)) or
         (count>0 and "Select a stack for quantities, prices and reserve details." or "")
-    if plan and #plan.gaps>0 then detail=detail.."\n\nMissing or older than seven days\n"..table.concat(plan.gaps,"\n") end
+    if plan and not active and #plan.gaps>0 then detail=detail.."\n\nMissing or older than seven days\n"..table.concat(plan.gaps,"\n") end
     if plan then detail=detail.."\n\nFaction roster\n"..table.concat(plan.names,", ") end
     if plan and not active and plan.steps then
         detail="Bank targets\n"..table.concat(plan.targets or {},"\n")..
@@ -109,6 +108,7 @@ function BS.OpenBankPlan()
         frame.prev=ui.Button(frame,"Previous",90,18,-312,function() page=page-1; selected=nil; refresh() end)
         frame.pages=ui.Text(frame,"GameFontNormal",122,-317,74,"")
         frame.next=ui.Button(frame,"Next",90,190,-312,function() page=page+1; selected=nil; refresh() end)
+        ui.Button(frame,"Audit",65,284,-312,function() BS.ShowPlanReport() end)
         frame.gaps=ui.Button(frame,"Use incomplete records",220,357,-312,function()
             P.acceptGaps=not P.acceptGaps; BS.Scan()
         end)
