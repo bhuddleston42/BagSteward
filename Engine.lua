@@ -1,6 +1,6 @@
 local _, BS = ...
 _G.BagSteward = BS
-BS.VERSION = "0.7.0"
+BS.VERSION = "0.7.1"
 BS.defaults = {
     evaluator = "practical", autoVendor = true, autoAH = true, lootHelper = true, bagMarks = true, daylightBagMarks = true,
     makeRoomHotkey = false, pauseRXPDiscard = false,
@@ -79,11 +79,113 @@ function BS.Color(text, verdict)
     return "|c" .. (BS.colors[verdict] or BS.colors.Review) .. text .. "|r"
 end
 
+-- Forever 1.60.1.71346. SkillLineAbility joined to SpellReagents and
+-- SpellName, class casts only. Ranks run highest first. A shared item has
+-- one reserve, regardless of how many known spells consume it.
+local costs = {
+    {name="Arcane Brilliance",waivable=true,ranks={{23028,17020,1}}},
+    {name="Blind",ranks={{2094,5530,1}}},
+    {name="Create Firestone",personal=true,ranks={{17953,6265,1},{17952,6265,1},{17951,6265,1},{6366,6265,1}}},
+    {name="Create Healthstone",personal=true,ranks={{11730,6265,1},{11729,6265,1},{6202,6265,1},{6201,6265,1},{5699,6265,1}}},
+    {name="Create Soulstone",personal=true,ranks={{20757,6265,1},{20756,6265,1},{20755,6265,1},{20752,6265,1},{693,6265,1}}},
+    {name="Create Spellstone",personal=true,ranks={{17728,6265,1},{17727,6265,1},{2362,6265,1}}},
+    {name="Divine Intervention",waivable=true,ranks={{19752,17033,1}}},
+    {name="Gift of the Wild",waivable=true,ranks={{21850,17026,1},{21849,17021,1}}},
+    {name="Greater Blessing of Kings",waivable=true,ranks={{25898,21177,1}}},
+    {name="Greater Blessing of Might",waivable=true,ranks={{25916,21177,1},{25782,21177,1}}},
+    {name="Greater Blessing of Wisdom",waivable=true,ranks={{25918,21177,1},{25894,21177,1}}},
+    {name="Inferno",waivable=true,ranks={{1122,5565,1}}},
+    {name="Levitate",ranks={{1706,17056,1}}},
+    {name="Portal of Summoning",personal=true,ranks={{437169,6265,5}}},
+    {name="Portal: Darnassus",waivable=true,ranks={{11419,17032,1}}},
+    {name="Portal: Ironforge",waivable=true,ranks={{11416,17032,1}}},
+    {name="Portal: Orgrimmar",waivable=true,ranks={{11417,17032,1}}},
+    {name="Portal: Stormwind",waivable=true,ranks={{10059,17032,1}}},
+    {name="Portal: Thunder Bluff",waivable=true,ranks={{11420,17032,1}}},
+    {name="Portal: Undercity",waivable=true,ranks={{11418,17032,1}}},
+    {name="Prayer of Fortitude",waivable=true,ranks={{21564,17029,1},{21562,17028,1}}},
+    {name="Prayer of Shadow Protection",waivable=true,ranks={{27683,17029,1}}},
+    {name="Prayer of Spirit",waivable=true,ranks={{27681,17029,1}}},
+    {name="Rebirth",waivable=true,ranks={{20748,17038,1},{20747,17037,1},{20742,17036,1},{20739,17035,1},{20484,17034,1}}},
+    {name="Reincarnation",waivable=true,trigger=true,ranks={{21169,17030,1},{20608,17030,1}}},
+    {name="Ritual of Doom",waivable=true,ranks={{18540,16583,1}}},
+    {name="Ritual of Summoning",personal=true,ranks={{698,6265,1}}},
+    {name="Shadowburn",personal=true,ranks={{18871,6265,1},{18870,6265,1},{18869,6265,1},{18868,6265,1},{18867,6265,1},{17877,6265,1}}},
+    {name="Slow Fall",ranks={{130,17056,1}}},
+    {name="Soul Fire",personal=true,ranks={{17924,6265,1},{6353,6265,1}}},
+    {name="Study",ranks={{1302508,17056,1}}},
+    {name="Subjugate Demon",personal=true,ranks={{11726,6265,1},{11725,6265,1},{1098,6265,1}}},
+    {name="Summon Felhunter",personal=true,ranks={{691,6265,1}}},
+    {name="Summon Incubus",personal=true,ranks={{713,6265,1}}},
+    {name="Summon Succubus",personal=true,ranks={{712,6265,1}}},
+    {name="Summon Voidwalker",personal=true,ranks={{697,6265,1}}},
+    {name="Teleport: Dalaran",waivable=true,ranks={{1297659,17031,1}}},
+    {name="Teleport: Darnassus",waivable=true,ranks={{3565,17031,1}}},
+    {name="Teleport: Ironforge",waivable=true,ranks={{3562,17031,1}}},
+    {name="Teleport: Orgrimmar",waivable=true,ranks={{3567,17031,1}}},
+    {name="Teleport: Stormwind",waivable=true,ranks={{3561,17031,1}}},
+    {name="Teleport: Thunder Bluff",waivable=true,ranks={{3566,17031,1}}},
+    {name="Teleport: Undercity",waivable=true,ranks={{3563,17031,1}}},
+    {name="Vanish",ranks={{1857,5140,1},{1856,5140,1}}},
+    {name="Water Breathing",ranks={{131,17057,1}}},
+    {name="Water Walking",ranks={{546,17058,1}}},
+}
+local economy = {1225503,1262636,1262638,1262643,1262647,1262650,1262654,1262662}
+local function readKnown(id)
+    local fn=C_SpellBook and C_SpellBook.IsSpellKnown or IsPlayerSpell or IsSpellKnown
+    if not fn then return end
+    local ok,result=pcall(fn,id)
+    if ok and not (issecretvalue and issecretvalue(result)) and type(result)=="boolean" then return result end
+end
+
+-- Never apply the logged-in character's exemption to an alt.
+local function waived(book,learned,live)
+    if book and book.reagentEconomy then return true end
+    for _,id in ipairs(economy) do
+        if learned[id] or live and readKnown(id) then return true end
+        if live and C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
+            local ok,aura=pcall(C_UnitAuras.GetPlayerAuraBySpellID,id)
+            if ok and not (issecretvalue and issecretvalue(aura)) and aura then return true end
+        end
+    end
+end
+
+function BS.CastNeeds(book,live)
+    local learned,needs={},{}
+    for _,s in ipairs(book and book.items or {}) do
+        if s.id and not (s.isUnlearned or s.isOffSpec or s.isTemporary or s.inactive or s.active==false
+            or s.learned==false or s.isActive==false or s.disabled) then learned[s.id]=s end
+    end
+    local free=waived(book,learned,live)
+    for _,cost in ipairs(costs) do
+        for _,rank in ipairs(cost.ranks) do
+            local id,item,perCast=rank[1],rank[2],rank[3]
+            local row=learned[id]
+            local known
+            if live then known=readKnown(id) end
+            if known==true or known==nil and row then
+                -- A passive trigger can itself consume its listed reagent.
+                if not (row and (row.passive or row.isPassive) and not cost.trigger)
+                    and not (free and cost.waivable)
+                    and not (row and (row.noReagentCost or row.reagentExempt)) then
+                    local quantity=math.max(5,perCast)
+                    if not needs[item] or needs[item].quantity<quantity then
+                        needs[item]={quantity=quantity,spell=row and row.name or cost.name,
+                            perCast=perCast,personal=cost.personal}
+                    end
+                end
+                break
+            end
+        end
+    end
+    return needs
+end
+
 -- Sources describe their use of this physical stack. Only this allocator assigns
 -- its units and writes the verdict consumed by badges, bank, mail and actions.
 local claimPriority = {
     spellFocus=0, excluded=1, release=2, manualKeep=3, manualBank=4, tool=5, quest=6,
-    order=7, project=8, floor=9, transfer=10, supply=11, obsolete=12,
+    order=7, cast=7.5, project=8, floor=9, transfer=10, supply=11, obsolete=12,
     providerKeep=13, storage=14, bankAward=14, sale=15,
 }
 
@@ -306,6 +408,11 @@ function BS.ProtectClaims(claims,item,ctx,cfg,storage)
     if ctx.ignored and ctx.ignored[item.id] then
         claims[#claims+1]={kind="manualKeep",route="Keep",fields={ignored=true},
             reason="You marked this item Keep on this character."}
+    end
+    local cast=ctx.castReserves and ctx.castReserves[tostring(item.bag)..":"..tostring(item.slot)]
+    if cast and cast.id==item.id and cast.count==item.count and cast.link==item.link then
+        claims[#claims+1]={kind="cast",route="Keep",units=cast.units,fields={supplyReserve=true},
+            reason=("Keep %d for %s (%d per cast)."):format(cast.units,cast.spell,cast.perCast)}
     end
     if item.tool and cfg.ignoreTools then
         claims[#claims+1]={kind="tool",route="Keep",fields={protectedTool=true},

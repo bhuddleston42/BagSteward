@@ -44,11 +44,13 @@ We recommend **ItemTree**, by Rockjaw Bonesnapper Co. It tells Bag Steward what 
 
 ## Put Bag Steward on your bar
 
-A broker is a small icon or readout on a data bar. Pick **BagSteward** to see which stack Bag Steward would give up first, how many items it holds, and what the stack is worth. Left-click for **Make room**, Alt-left-click for **Bank Plan**, or right-click for settings.
+A broker is a small icon or readout on a data bar. Pick **Bag Steward** to see which stack Bag Steward would give up first, how many items it holds, and what the stack is worth. Left-click for **Make room**, Alt-left-click for **Bank Plan**, or right-click for settings.
 
-- **Ellesmere UI** — In **Data Bars**, add a **Broker Plugin** and choose **BagSteward**.
-- **Daylight** — In **Info Panel**, choose **BagSteward** for a **Data Texts** slot.
-- **Standalone bars** — Try [Broker Warden](https://github.com/bhuddleston42/BrokerWarden), Titan Panel, or Bazooka.
+Broker Steward brings your existing position over automatically. If a slot in another display is empty after updating, select the new name above.
+
+- **Ellesmere UI** — In **Data Bars**, add a **Broker Plugin** and choose **Bag Steward**.
+- **Daylight** — In **Info Panel**, choose **Bag Steward** for a **Data Texts** slot.
+- **Standalone bars** — Try [Broker Steward](https://github.com/bhuddleston42/BrokerWarden), Titan Panel, or Bazooka.
 
 ## Player reference
 

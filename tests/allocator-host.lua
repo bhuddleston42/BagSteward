@@ -295,6 +295,76 @@ if mail then
 end
 artisan.quests.items={}
 
+-- Casting stock is independent of item prices, classes and recipe data.
+do
+    local function book(id) return {at=time(),items={{id=id}}} end
+    local known=20484
+    local prior=C_SpellBook
+    C_SpellBook={IsSpellKnown=function(id) return id==known end}
+    carried={item(17034,1,1)}
+    bs.Scan()
+    local seed=compareViews(carried[1])
+    eq(seed.letter,"K","known Rebirth reserves a single Maple Seed")
+    assert(seed.reason:find("Rebirth"),seed.reason)
+    if mail then eq(mail.StewardMailDecision(mailPart(carried[1],seed),{},{}).action,"keep","caster keeps supply") end
+    carried={item(17034,4,1),item(17034,4,2)}
+    bs.Scan()
+    eq(compareViews(carried[1]).localKeep+compareViews(carried[2]).localKeep,5,"one reserve across stacks")
+    known=nil
+    bs.Scan()
+    eq(compareViews(carried[1]).letter,"V","no matching spell")
+    carried={item(17056,5,1)}
+    artisan.spells=book(130)
+    bs.Scan()
+    local send=compareViews(carried[1])
+    eq(send.letter,"M","Slow Fall needs five Light Feathers")
+    eq(send.altMaterial.name,artisan.name,"matching recipient")
+    if mail then
+        local part=mailPart(carried[1],send)
+        local advice=mail.StewardMailDecision(part,{}, {})
+        eq(advice.action,"mail","mail sends casting supply")
+        eq(advice.to,artisan.name,"mail agrees with badge")
+    end
+    artisan.bags.items={{id=17056,count=2}}
+    bs.Scan()
+    assert(compareViews(carried[1]).letter~="M","over-sized stack must not be sent")
+    assert(not bs.CanMailAltMaterial(carried[1],send.altMaterial),"revalidate after stock change")
+    carried[1].count=3
+    bs.Scan()
+    eq(compareViews(carried[1]).letter,"M","exact deficit")
+    artisan.bank.items={{id=17056,count=3}}
+    bs.Scan()
+    eq(compareViews(carried[1]).letter,"V","stock already covered")
+    artisan.bank.items,artisan.bags.items={},{}
+    local second=actor("Player-42-3","Healer")
+    second.spells=book(1706)
+    local roster=AltSteward.Characters
+    AltSteward.Characters=function()return {owner,artisan,second}end
+    bs.Scan()
+    assert(compareViews(carried[1]).letter~="M","competing demands")
+    second.faction="Horde"
+    bs.Scan()
+    eq(compareViews(carried[1]).letter,"M","ineligible recipient does not compete")
+    AltSteward.Characters=roster
+    artisan.spells.at=1
+    bs.Scan()
+    eq(compareViews(carried[1]).letter,"V","stale spellbook")
+    artisan.spells=book(20484)
+    artisan.spells.reagentEconomy=true
+    carried={item(17034,1,1)}
+    bs.Scan()
+    eq(compareViews(carried[1]).letter,"V","evidenced exemption")
+    artisan.spells=nil
+    C_SpellBook=prior
+    local costs=bs.CastNeeds({items={{id=130},{id=1706},{id=20484},{id=20739},
+        {id=131,inactive=true},{id=546,passive=true},{id=20608,passive=true},{id=437169}}})
+    eq(costs[17056].quantity,5,"shared pool")
+    assert(not costs[17034] and costs[17035],"highest learned rank")
+    assert(not costs[17057] and not costs[17058] and costs[17030],"active or confirmed triggered casts only")
+    assert(costs[6265].personal and costs[6265].perCast==5,"bound shard cost")
+    assert(not bs.CastNeeds(book(5175))[5175],"reusable tool excluded")
+end
+
 -- Two local future-use signals go through the same bank space and prices as
 -- the profession forecast. Both are positive uses and compete for one slot.
 local a, b = 881023, 881029

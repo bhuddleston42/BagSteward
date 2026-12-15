@@ -1,3 +1,7 @@
+## 0.7.1
+
+- Protect reagents used by learned spells, including Maple Seeds and Light Feathers. Offer eligible surplus to an alt with a shortfall before suggesting auction. Choose Bag Steward in your broker display.
+
 ## 0.7.0
 
 - Bank Plan allocates each stack across orders, active projects and later needs, credits existing stock, and shows how much is available to sell or mail.

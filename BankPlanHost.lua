@@ -167,6 +167,7 @@ local function rosterFor(bankGUID)
             local skills,at=skillsFor(c)
             roster[#roster+1]={guid=c.guid,name=c.name,skills=skills,skillsAt=at,
                 quests=c.quests,recipes=c.recipes,bags=bags,spells=c.spells,mail=c.mail,isBanker=c.guid==bankGUID,
+                castNeeds=c.guid==player and BS.context and BS.context.castNeeds or nil,
                 professionDemand=P.ProjectDemandFor and P.ProjectDemandFor(c.guid),
                 materialDeliveries=BS.db.materialDeliveries and BS.db.materialDeliveries[c.guid],
                 recipeDeliveries=BS.db.recipeDeliveries and BS.db.recipeDeliveries[c.guid],

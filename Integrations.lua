@@ -58,14 +58,14 @@ function BS.UpdateMinimap()
     local icon = LibStub and LibStub("LibDBIcon-1.0", true)
     if not icon or not BS.broker or not BS.initialized then return end
     BS.char.minimap.hide = not BS.db.minimapButton
-    if not icon:IsRegistered("BagSteward") then icon:Register("BagSteward", BS.broker, BS.char.minimap)
-    else icon:Refresh("BagSteward", BS.char.minimap) end
+    if not icon:IsRegistered("Bag Steward") then icon:Register("Bag Steward", BS.broker, BS.char.minimap)
+    else icon:Refresh("Bag Steward", BS.char.minimap) end
 end
 
 function BS.RegisterIntegrations()
     local ldb = LibStub and LibStub("LibDataBroker-1.1", true)
     if ldb then
-        BS.broker = ldb:NewDataObject("BagSteward", {
+        BS.broker = ldb:NewDataObject("Bag Steward", {
             type = "data source", label = "Bag Steward", text = "Scanning bags", icon = 133784,
             OnClick = function(_, button)
                 if button=="LeftButton" and IsAltKeyDown() then BS.OpenBankPlan(); return end

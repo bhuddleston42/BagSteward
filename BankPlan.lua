@@ -399,6 +399,23 @@ function P.Demand(roster, orders, stockNames, now, stock, prices)
                 end
             end
         end
+        -- Casting stock is a current need. Use the same supply, incoming
+        -- mail, whole-stack transfer and competing-recipient rules as projects.
+        local book=c.spells
+        if c.castNeeds or (book and not book.partial and not old(book.at)) then
+            for id,need in pairs(c.castNeeds or BS.CastNeeds(book,false)) do
+                if not need.personal then
+                    local n=need.quantity
+                    add(forecast,id,n)
+                    add(immediate,id,n)
+                    if c.castNeeds or not old(c.bags and c.bags.at) and not c.bags.partial then
+                        add(confirmed,id,n)
+                    end
+                    source(id,need.spell)
+                    note(id,("%s: %d for %s (%d per cast)"):format(c.name,n,need.spell,need.perCast))
+                end
+            end
+        end
         local beforeScrolls={}
         for id,n in pairs(immediate) do beforeScrolls[id]=n end
         planScrolls(c,scrolls,old,forecast,immediate,stages,note,held,learners,byOwner[c.guid] or {},now)

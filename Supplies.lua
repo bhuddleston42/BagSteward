@@ -155,6 +155,30 @@ function BS.QuestReserveUnits(item,ctx,cfg,storage)
     end
 end
 
+local function castReserves(items,ctx)
+    local player=UnitGUID and UnitGUID("player")
+    local chars=AltSteward and AltSteward.db and AltSteward.db.characters
+    local book=chars and chars[player] and chars[player].spells
+    local needs=BS.CastNeeds(book,true)
+    ctx.castNeeds=needs
+    local result,stacks={},{}
+    for _,i in ipairs(items) do
+        if needs[i.id] then stacks[#stacks+1]=i end
+    end
+    table.sort(stacks,stackBefore)
+    local allocated={}
+    for _,i in ipairs(stacks) do
+        local need=needs[i.id]
+        local available=i.count-(BS.QuestReserveUnits(i,ctx,BS.db or BS.defaults) or 0)
+        local n=math.min(available,need.quantity-(allocated[i.id] or 0))
+        if n>0 then
+            result[Slot(i)]={id=i.id,link=i.link,count=i.count,units=n,spell=need.spell,perCast=need.perCast}
+            allocated[i.id]=(allocated[i.id] or 0)+n
+        end
+    end
+    return result
+end
+
 local professionSource
 local function professionReserves(items,ctx)
     local result = {}
@@ -179,7 +203,8 @@ local function professionReserves(items,ctx)
         for _, item in ipairs(group) do
             if remaining<=0 then break end
             local alreadyClaimed=BS.QuestReserveUnits(item,ctx,BS.db or BS.defaults) or 0
-            local quantity=math.min(remaining,item.count-alreadyClaimed)
+            local cast=ctx.castReserves and ctx.castReserves[Slot(item)]
+            local quantity=math.min(remaining,item.count-alreadyClaimed-(cast and cast.units or 0))
             if quantity>0 then
                 result[Slot(item)]={id=id,link=item.link,count=item.count,quantity=quantity,project=need.project}
                 remaining=remaining-quantity
@@ -247,6 +272,7 @@ function BS.BuildSupplyContext(items, ctx)
     local supplies = {best={}, reserves={}}
     ctx.supplies = supplies
     ctx.questReserves = questReserves(items)
+    ctx.castReserves = castReserves(items,ctx)
     ctx.professionReserves = professionReserves(items,ctx)
     if BS.ActiveEvaluator()~="practical" then return end
     ctx.petFood=PetContext()
