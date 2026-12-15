@@ -1,6 +1,6 @@
 # Bag Steward
 
-Your bags are full and there’s still loot on the corpse. Bag Steward sets aside quest items and supplies you or your alts need, then compares the value of the cheapest stack you can spare with the new drop. Choose **Drop stack and loot** to make the swap. If your stack is worth more, Bag Steward recommends **Leave loot**.
+Running out of space in your bags? Bag Steward protects quest items and supplies you or your alts still need, then finds the cheapest thing to drop. It compares that with the new loot and shows you which is worth keeping. Choose **Drop stack and loot** to make room or **Leave loot** to keep what you have.
 
 ![With all 44 slots full, Bag Steward recommends dropping Dalaran Sharp worth 6 copper to loot Baron Longshore’s Head for a quest.](assets/make-room-baron-longshore.png)
 
