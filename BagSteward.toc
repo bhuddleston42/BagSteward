@@ -2,10 +2,10 @@
 ## Title: Bag Steward
 ## Notes: Stack-value discard advice and AH/vendor/disenchant review, with LibDataBroker and Baganator.
 ## Author: Baraius
-## Version: 0.7.1
+## Version: 0.8.0
 ## X-Curse-Project-ID: 1799860
 ## OptionalDeps: AltSteward, ItemTree, DaylightRecipes, DaylightUI, DaylightUI_Bags, Auctionator, TradeSkillMaster, Baganator, Bazooka, QuestieDB, Questie, RXPGuides
-## SavedVariables: BagStewardDB
+## SavedVariables: BagStewardDB, BagStewardProfilesDB
 ## SavedVariablesPerCharacter: BagStewardCharDB
 
 Libs\LibStub.lua
@@ -28,3 +28,6 @@ BankPlan.lua
 BankPlanHost.lua
 BankPlanUI.lua
 PlanDetails.lua
+Libs\StewardProfiles.lua
+Libs\StewardSettings.lua
+Profiles.lua

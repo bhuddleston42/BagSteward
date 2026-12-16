@@ -80,9 +80,11 @@ local function paint(button, info, bag)
             badge:SetPoint("TOPRIGHT", button, "TOPRIGHT", -2, -2)
         end
     end
-    if badge.letter ~= letter or badge.split ~= split then
-        badge.letter,badge.split = letter,split
-        badge.text:SetText(BS.BadgeSymbol(letter)..(split and "+" or ""))
+    local manual = BS.char and BS.char.ignored and BS.char.ignored[info.itemID]
+    local symbol = BS.BadgeSymbol(letter,manual)..(split and "+" or "")
+    if badge.symbol ~= symbol then
+        badge.symbol = symbol
+        badge.text:SetText(symbol)
         badge:SetWidth(math.max(13, math.ceil(badge.text:GetStringWidth()) + 4))
         badge.text:SetTextColor(unpack(colors[letter]))
     end

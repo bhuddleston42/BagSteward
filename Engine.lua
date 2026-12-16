@@ -1,6 +1,6 @@
 local _, BS = ...
 _G.BagSteward = BS
-BS.VERSION = "0.7.1"
+BS.VERSION = "0.8.0"
 BS.defaults = {
     evaluator = "practical", autoVendor = true, autoAH = true, lootHelper = true, bagMarks = true, daylightBagMarks = true,
     makeRoomHotkey = false, pauseRXPDiscard = false,
@@ -14,8 +14,9 @@ BS.colors = {AH = "ff77bbff", Vendor = "ffffcc66", DE = "ffc68cff",
     Keep = "ff88dd88", Bank = "ffc7a3ff", Review = "ffbbbbbb", Obsolete = "ffff8059", Discard = "ffff8059"}
 BS.marks = {AH = "A", Vendor = "V", DE = "D", Keep = "K", Bank = "B", Review = "?", Discard = "X"}
 BS.colors["Send to alt"],BS.marks["Send to alt"]="ff95e6e0","M"
-function BS.BadgeSymbol(letter)
-    -- Keep one readable letter per route across bag displays.
+function BS.BadgeSymbol(letter,manual)
+    -- Preserve the single-letter API for older displays.
+    if letter=="K" and manual then return "K*" end
     return letter
 end
 
@@ -326,7 +327,7 @@ function BS.Decision(bag,slot,id,link,count,guid)
 end
 
 function BS.BadgeText(row)
-    local mark=BS.BadgeSymbol(row.letter or BS.marks[row.verdict]) or "?"
+    local mark=BS.BadgeSymbol(row.letter or BS.marks[row.verdict],row.ignored) or "?"
     return BS.Color(mark..(row.split and "+" or ""),row.obsoleteQuest and "Obsolete" or row.verdict)
 end
 
@@ -407,7 +408,7 @@ end
 function BS.ProtectClaims(claims,item,ctx,cfg,storage)
     if ctx.ignored and ctx.ignored[item.id] then
         claims[#claims+1]={kind="manualKeep",route="Keep",fields={ignored=true},
-            reason="You marked this item Keep on this character."}
+            reason="K* Always keep applies to every copy on this character."}
     end
     local cast=ctx.castReserves and ctx.castReserves[tostring(item.bag)..":"..tostring(item.slot)]
     if cast and cast.id==item.id and cast.count==item.count and cast.link==item.link then

@@ -264,7 +264,7 @@ local function PaintGuidance(f,row,incoming,waiting)
     f.advice:SetText(body);f.advice:SetWidth(width-56)
     f.drop.caption:SetText((comparing and "Drop stack and loot" or "Drop stack")..(BS.db.confirmDrop and "…" or ""))
     StyleControl(f.drop,action=="drop" and accent,false,canDrop)
-    StyleControl(f.keep,false,false,row~=nil)
+    StyleControl(f.actions,false,false,row~=nil)
     StyleControl(f.leave,action=="leave" and accent,false,comparing and BS.lootOpen==true)
     StyleControl(f.detailsButton,action=="details" and accent,true,row~=nil)
     StyleControl(f.review,action=="review" and accent,true,true)
@@ -340,7 +340,14 @@ function BS.RefreshGuidance(nextCandidate, nextLoot)
     end
     local automatic = BS.db.lootHelper and BS.lootOpen and not BS.guidanceDismissed and
         ((BS.free or 1)==0 or BS.inventoryFull) and (#needs>0 or waiting)
-    if not BS.guidanceManual and not automatic then f:Hide(); return end
+    if not BS.guidanceManual and not automatic then
+        -- A deletion can briefly make every remaining drop fit. Let the
+        -- next bag update reopen this visit once the pickup uses that slot.
+        f.autoHiding=true
+        f:Hide()
+        f.autoHiding=nil
+        return
+    end
     local lootIndex = 1
     if f.lootSession == BS.lootSession and f.need then
         lootIndex = math.min(f.lootIndex or 1, math.max(1, #needs))
@@ -431,9 +438,10 @@ function BS.CreateGuidance()
         end
     end,"Discard the displayed whole stack. Shift-click skips an enabled drop confirmation.")
     f.drop:SetPoint("BOTTOMLEFT",13,9)
-    f.keep=Control(f.carriedCard,"Always keep",98,27,function() if f.row then BS.SetIgnored(f.row,true) end end,
-        "Keep every copy of this item on this character.")
-    f.keep:SetPoint("LEFT",f.drop,"RIGHT",7,0)
+    f.actions=Control(f.carriedCard,"Actions...",98,27,function(self)
+        if f.row then BS.ShowItemMenu(f.row,self) end
+    end,"Review actions for this stack, including permanent keep choices.")
+    f.actions:SetPoint("LEFT",f.drop,"RIGHT",7,0)
     f.leave=Control(f.incomingCard,"Leave loot",153,27,function()
         local need=f.need
         if not need or not BS.LootVisitMatches(need) then BS.RefreshGuidance();return end
@@ -447,8 +455,23 @@ function BS.CreateGuidance()
         f.skipped[need.slot]=need
         if others or waiting then BS.RefreshGuidance();return end
         -- Leave any unreviewed, unblocked or locked slots in the native window.
-        if #current==GetNumLootItems() and CloseLoot then CloseLoot() end
-        f:Hide()
+        if #current==GetNumLootItems() then
+            if CloseLoot then CloseLoot() end
+            f:Hide()
+            return
+        end
+        -- A locked drop may become available without a bag update.
+        BS.guidanceManual=false
+        BS.RefreshGuidance()
+        local session=BS.lootSession
+        for _,delay in ipairs({.2,.75,1.5}) do
+            C_Timer.After(delay,function()
+                if BS.lootOpen and BS.lootSession==session and BS.db.lootHelper
+                    and not BS.guidanceDismissed and not f:IsShown() then
+                    BS.RefreshGuidance()
+                end
+            end)
+        end
     end,"Leave the displayed item in the loot window.")
     f.leave:SetPoint("BOTTOMLEFT",13,9)
     f.detailsButton=Control(f,"Item details",93,23,function() if f.row then BS.ShowDetails(f.row,f) end end)
@@ -463,7 +486,13 @@ function BS.CreateGuidance()
     f.history:SetJustifyV("TOP")
     f.history:SetTextColor(.55,.62,.68)
     f.evaluator=text(f,"GameFontDisableSmall",0,0);f.evaluator:ClearAllPoints();f.evaluator:SetPoint("BOTTOMLEFT",16,8);f.evaluator:SetTextColor(.45,.53,.59)
-    f:SetScript("OnHide",function(self) FinishDrag(self);BS.guidanceManual=false; BS.guidanceDismissed=true end)
+    f:SetScript("OnHide",function(self)
+        FinishDrag(self)
+        if not self.autoHiding then
+            BS.guidanceManual=false
+            BS.guidanceDismissed=true
+        end
+    end)
 end
 
 function BS.TakeReviewBinding()

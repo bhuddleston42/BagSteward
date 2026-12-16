@@ -1,3 +1,10 @@
+## 0.8.0
+
+- Save named profiles for review layout, advice, confirmations and controls. Share future changes or copy settings once.
+- Keep the loot helper available through temporary free slots and item locks while working through multiple drops.
+- Choose Always keep all copies from the item menu. Ctrl-right-click no longer changes keeps. K* shows an explicit keep. Choose Use automatic advice to remove it.
+- Review confirmed sends to your configured bank alt that differed from Bag Steward advice under Review all bags > ... > Bank mail overrides.
+
 ## 0.7.1
 
 - Protect reagents used by learned spells, including Maple Seeds and Light Feathers. Offer eligible surplus to an alt with a shortfall before suggesting auction. Choose Bag Steward in your broker display.

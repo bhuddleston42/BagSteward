@@ -6,9 +6,22 @@ Running out of space in your bags? Bag Steward protects quest items and supplies
 
 Click the Bag Steward minimap icon or type `/bstew` to open **Make room**. Choose **Review all bags** to browse your inventory. Right-click a stack and choose **Details** to see why it got its recommendation.
 
+## Named settings profiles
+
+Open **Profiles** to save review layout, advice, confirmations and controls. Each character starts with a separate profile. Choose a profile under **Current profile** to share future edits. **Copy from** replaces the active settings once. Use **Save as** first if you want a separate copy. Switching profiles takes effect in game.
+
+Review layout, advice, confirmations and controls transfer. Keeps, bank assignments and history stay here.
+
+## Bank mail overrides
+
+Open **Review all bags** > **...** > **Bank mail overrides** to see the last 300 recorded exceptions on this character. When WoW confirms a send to the bank alt configured in Mail Steward, the report records items with a different recommendation and the reason for it. Failed sends, bank recommendations and ambiguous stacks are skipped. The report does not change your rules or send mail.
+
+Use **Actions...** or right-click a stack and choose **Always keep all copies** to protect it. Ctrl-right-click no longer toggles that choice.
+
 ## What the letters mean
 
 - **K** Keep this item in your bags.
+- **K\*** Always keep every copy on this character. This choice stays in effect when you replace gear. In **Review all bags**, select **Your keeps**, right-click the item and choose **Use automatic advice** to clear the override. **Stop keeping** saves a separate instruction to skip automatic keeps.
 - **B** Store it in your bank or send it to your bank alt. You may only need to bank part of the stack.
 - **M** Mail it to an alt who can use it. Open **Send to alt** (`/bstew mail`) to see who needs the bag, gear, or recipe.
 - **A** List it on the auction house.
@@ -70,7 +83,7 @@ Open settings from the broker, the **…** menu in the bag review, or `/bstew op
 
 ### Reviewing and changing advice
 
-**Review all bags** lets you filter or sort stacks by item, route, quantity, or value. **Expand** shows the vendor, auction, and disenchant estimates side by side. Right-click a carried item for **Details**, **Keep item**, or **Mark as Bank**. **Triage keeps** shows why you are holding each stack. **Kept items** includes automatic recommendations. **Your keeps** shows your explicit choices. Manual keeps apply to copies of that item on this character.
+**Review all bags** lets you filter or sort stacks by item, route, quantity, or value. **Expand** shows the vendor, auction, and disenchant estimates side by side. Right-click a carried item for **Details**, **Always keep all copies**, or **Mark as Bank**. **Triage keeps** shows why you are holding each stack. **Kept items** includes automatic recommendations. **Your keeps** shows your explicit choices. Manual keeps apply to copies of that item on this character.
 
 At a merchant, use **Sell stack** on the item you want to sell. Ctrl-click uses your sell confirmation setting. Ctrl-Shift-click sells the selected stack immediately. At the auction house, **Search AH** starts an exact-name search when Auctionator is available. An enchanter can choose **Disenchant item…** to review a specific piece of gear before casting. Bag Steward rechecks the stack when you act. Overriding a Keep to drop that stack requires confirmation.
 

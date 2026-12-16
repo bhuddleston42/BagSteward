@@ -150,6 +150,9 @@ function BS.Tooltip(row,owner)
     elseif i.link then t:SetHyperlink(i.link)
     elseif i.id then t:SetItemByID(i.id)
     else t:Hide();return end
+    if row.ignored then
+        t:AddLine("K* Always keep on this character. Right-click for automatic advice.",.55,.95,.55,true)
+    end
     if not row.absent and i.bag~=nil and i.slot~=nil and BS.BankPlanner and BS.BankPlanner.StackStatus then
         t:AddLine(BS.BankPlanner.StackStatus(row),.7,.85,1,true)
     end
@@ -537,9 +540,13 @@ function BS.GetItemActions(row)
         altMail={label=snap.altMailExcluded and restoreLabel or localLabel,enabled=actionable,
             visible=snap.altMailExcluded==true or BS.AltUpgrade(snap)~=nil,
             run=function()BS.SetAltBagExcluded(snap,not snap.altMailExcluded)end},
-        keep={label=kept and "Stop keeping" or "Keep item",enabled=not snap.altMailExcluded,
+        automatic={label="Use automatic advice",enabled=true,
+            visible=not BS.char.banked[snap.item.id] and (BS.char.ignored[snap.item.id]~=nil
+                or BS.char.releasedKeeps[snap.item.id]==true or BS.char.releasedQuestKeeps[snap.item.id]==true),
+            run=function()BS.UseAutomaticAdvice(snap)end},
+        keep={label=kept and "Stop keeping" or "Always keep all copies",enabled=not snap.altMailExcluded,
             run=function()BS.SetIgnored(snap,not kept)end},
-        bank={label=snap.verdict=="Bank" and "Keep in bags" or "Mark as Bank",enabled=not snap.altMailExcluded,
+        bank={label=snap.verdict=="Bank" and "Always keep all copies in bags" or "Mark as Bank",enabled=not snap.altMailExcluded,
             run=function()if snap.verdict=="Bank" then BS.SetIgnored(snap,true) else BS.SetBanked(snap) end end},
         sell={label=snap.split and "Split before selling" or "Sell stack",enabled=actionable and BS.atVendor==true and (snap.vendor or 0)>0,
             run=function()BS.RequestAction(snap,true,nil,true)end},
@@ -559,7 +566,7 @@ function BS.ShowItemMenu(row,owner)
     MenuUtil.CreateContextMenu(owner,function(_,root)
         root:CreateTitle(row.item.name.." x"..row.item.count)
         root:CreateTitle(BS.Color(row.verdict,row.verdict).."  "..BS.Money(Value(row)))
-        for _,id in ipairs({"details","altMail","keep","bank","sell","drop","disenchant","search"}) do
+        for _,id in ipairs({"details","altMail","automatic","keep","bank","sell","drop","disenchant","search"}) do
             local action=actions[id]
             if action.visible~=false then root:CreateButton(action.label,action.run):SetEnabled(not not action.enabled) end
         end
@@ -570,13 +577,14 @@ function BS.ShowTools(owner)
     GameTooltip:Hide()
     MenuUtil.CreateContextMenu(owner,function(_,root)
         root:CreateTitle("Bag Steward")
+        root:CreateButton("Bank mail overrides",function()BS.ShowBankOverrides()end)
         root:CreateButton("Plan audit",function()BS.ShowPlanReport()end)
         root:CreateButton("Refresh prices",function()BS.ClearPrices();BS.Scan()end)
         root:CreateButton("Settings",function()BS.OpenOptions()end)
         root:CreateTitle("Mouse controls")
         root:CreateTitle("Ctrl-left: sell at vendor")
         root:CreateTitle("Ctrl-Shift-left: sell without prompting")
-        root:CreateTitle("Ctrl-right: keep/unkeep / Shift-left: drop")
+        root:CreateTitle("Shift-left: drop")
         root:CreateTitle("Right-click a row for all actions")
     end)
 end
@@ -633,7 +641,8 @@ function BS.UpdateReview()
             line.icon:SetTexture(row.item.icon or 134400)
             line.name:SetText((row.item.name or "?")..(wide and "" or " |cffaaaaaax"..row.item.count.."|r"))
             line.count:SetText(row.item.count or 0)
-            line.verdict:SetText(BS.Color(row.verdict,row.verdict))
+            line.verdict:SetText(BS.Color(row.ignored and "Keep*" or row.verdict,row.verdict))
+            line.badge:SetWidth((row.ignored or row.split) and 22 or 14)
             line.badge.label:SetText(BS.BadgeText(row))
             if triage and not wide then
                 line.vendor:SetText(KeepReason(row))
@@ -648,10 +657,11 @@ function BS.UpdateReview()
         else line:Hide() end
     end
     f.footer:SetText(BS.notice or (triage and (selected and selected.altMailExcluded and
-        "Allow alt mail restores the previous mailing advice." or "Release and bank choices apply to all copies on this character.")) or (BS.filter=="Send to alt" and
+        "Allow alt mail restores the previous mailing advice." or "Release and bank choices apply to all copies on this character.")) or (BS.filter=="Manual" and
+        "K* = Always keep on this character.\nRight-click to use automatic advice again.") or (BS.filter=="Send to alt" and
         "Right-click an item to keep it here or allow it to be mailed again.") or (BS.filter=="Quest leftovers" and
         "X = obsolete quest item; normal selling / Make room advice applies.\nReview others in Details; normal item protections still apply.") or
-        "Ctrl-left: sell · Ctrl-Shift-left: sell now · Shift-left: drop\nCtrl-right: keep/unkeep · Right-click: all actions")
+        "Ctrl-left: sell · Ctrl-Shift-left: sell now · Shift-left: drop\nRight-click: item actions and keep choices")
 end
 local function Place(region,x,y,width)
     region:ClearAllPoints();region:SetPoint("TOPLEFT",x,y)
@@ -896,8 +906,8 @@ local function MakeOptions()
     f.evaluator:SetPoint("TOPLEFT",21,-407)
     Text(f,"GameFontHighlight",21,-448,355,
         "Practical uses ItemTree when enabled. Without it, Bag Steward appraises by price and cannot judge gear upgrades. Your choice stays saved.\n\nEnable Ctrl+D above, or bind Make room in Key Bindings. Drop uses the displayed stack. Kept-item overrides always confirm. Keep marks every copy on this character.\n\nReview all bags for kept items and more choices.")
-    f.description = Text(f, "GameFontDisableSmall", 423, -603, 455,
-        "Numbers save on Enter or focus loss. Defaults are conservative assumptions, not market guarantees.")
+    f.description = Text(f, "GameFontDisableSmall", 466, -603, 412,
+        "Press Enter or click away to save. Market returns may vary.")
     for n, spec in ipairs(numberOptions) do
         local key, label, scale, lo, hi = unpack(spec)
         Text(f, "GameFontHighlightSmall", 422, -51-(n-1)*48, 365, label)
@@ -930,6 +940,7 @@ local function MakeOptions()
         for _, data in pairs(f.edits) do data.edit:ClearFocus() end
     end)
     Button(f, "Bank Plan", 136, 178, -609, function() BS.OpenBankPlan() end)
+    if BS.ShowProfiles then Button(f,"Profiles",120,329,-609,BS.ShowProfiles) end
     Button(f, "Restore defaults", 142, 21, -609, function()
         for k, v in pairs(BS.defaults) do BS.db[k]=v end
         f:Hide(); f:Show(); BS.UpdateMinimap(); BS.ClearPrices(); BS.Scan()
@@ -942,6 +953,7 @@ local function MakeOptions()
         "Stack-value discard advice, vendor and AH review.\n\nOpen the settings window to configure automatic context panels, Baganator marks and valuation assumptions.\n\n/bstew (review), /bstew options, /bstew refresh, /bstew status.")
     Button(panel, "Open Bag Steward settings", 230, 16, -190, function() BS.OpenOptions() end)
     Button(panel, "Bank Plan", 140, 16, -225, function() BS.OpenBankPlan() end)
+    if BS.ShowProfiles then Button(panel,"Profiles",120,262,-190,BS.ShowProfiles) end
     if Settings and Settings.RegisterCanvasLayoutCategory then
         local category = Settings.RegisterCanvasLayoutCategory(panel, "Bag Steward")
         Settings.RegisterAddOnCategory(category); BS.settingsCategory = category

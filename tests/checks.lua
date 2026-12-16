@@ -212,6 +212,27 @@ do
     BS.Scan()
 end
 check(BS.BadgeLetter(facts[3],items[3])=="K","badge agrees about the current upgrade")
+do
+    local old=facts[3]
+    local before=deletions+sales
+    BS.SetIgnored(row(3),true)
+    facts[3]={known=true,keep={gear={upgrade=false},tags={"vendor"},line="Replaced equipment"}}
+    BS.events.scripts.OnEvent(BS.events,"PLAYER_EQUIPMENT_CHANGED",16,true)
+    BS.Scan()
+    check(row(3).ignored and BS.BadgeText(row(3))==BS.Color("K*","Keep"),"a manual keep is visibly distinct after an equipment swap")
+    check(BS.BadgeLetter(facts[3],items[3],0,3)=="K","legacy consumers still receive K")
+    local reset=BS.GetItemActions(row(3)).automatic
+    check(reset.visible and reset.enabled,"manual keep offers a return to automatic advice")
+    reset.run()
+    check(row(3).verdict=="Vendor" and not BS.char.ignored[3] and not BS.char.releasedKeeps[3],"replaced gear follows fresh advice without a release override")
+    facts[3]=old
+    BS.Scan()
+    check(BS.BadgeText(row(3))==BS.Color("K","Keep") and not BS.GetItemActions(row(3)).automatic.visible,"an upgrade is automatically kept again")
+    BS.GetItemActions(row(3)).keep.run()
+    check(BS.char.releasedKeeps[3],"explicit Stop keeping stays available")
+    BS.GetItemActions(row(3)).automatic.run()
+    check(row(3).verdict=="Keep" and not BS.char.releasedKeeps[3] and deletions+sales==before,"automatic advice restores protection without item actions")
+end
 facts[2].keep.always=true;BS.Scan()
 check(row(2).verdict=="Keep","explicit ItemTree Always Keep overrides the practical gear rule")
 facts[2].keep.always=nil;BS.Scan()
@@ -595,6 +616,48 @@ local function resetNavigation()
     navLoot={{link="item:4",quantity=1},{link="item:5",quantity=1},{link="item:6",quantity=1}}
     return resetQuick(true)
 end
+do
+    -- BAG_UPDATE_DELAYED fires after deletion, before the loot fills that slot.
+    local oldAuto=BS.db.lootHelper
+    countBefore=resetNavigation()
+    BS.db.lootHelper,BS.guidanceManual,BS.db.confirmDrop=true,false,false
+    BS.Scan()
+    BS.loot.drop.scripts.OnClick()
+    finishQuick()
+    BS.Scan()
+    check(#lootCalls==1 and not BS.loot:IsShown(),"wait for the selected loot to occupy the free slot")
+    table.remove(navLoot,1)
+    for i=1,3 do
+        if not items[i] then items[i]={itemID=4,hyperlink="item:4",stackCount=1,isBound=false,guid="collected"} end
+    end
+    BS.events.scripts.OnEvent(BS.events,"LOOT_SLOT_CLEARED",1)
+    finishQuick()
+    BS.Scan()
+    check(BS.loot:IsShown() and BS.loot.need.id==5,"automatic helper resumes after the first pickup")
+    BS.loot.leave.scripts.OnClick()
+    check(BS.loot.need.id==6 and deletions==countBefore+1 and #lootCalls==1,"third loot available without chaining actions")
+    BS.loot:Hide()
+    BS.Scan()
+    check(not BS.loot:IsShown(),"explicit dismissal still lasts for this visit")
+    resetNavigation()
+    BS.guidanceManual=false
+    local slotInfo=GetLootSlotInfo
+    GetLootSlotInfo=function(i)
+        local icon,name,quantity=slotInfo(i)
+        return icon,name,quantity,nil,nil,i~=1
+    end
+    BS.Scan()
+    local firstRetry=#timers+1
+    BS.loot.leave.scripts.OnClick()
+    GetLootSlotInfo=slotInfo
+    check(not BS.loot:IsShown() and timers[firstRetry],"locked drops wait without closing the visit")
+    timers[firstRetry].fn()
+    check(BS.loot:IsShown() and BS.loot.need.id==5,"leaving one item resumes when the others unlock")
+    BS.loot:Hide()
+    timers[firstRetry+1].fn()
+    check(not BS.loot:IsShown(),"a delayed check respects explicit dismissal")
+    BS.db.lootHelper=oldAuto
+end
 countBefore=resetNavigation()
 check(BS.loot.need.id==4 and BS.loot.incomingCard.position.text=="1/3" and BS.loot.incomingCard.next.enabled,"incoming loot has a separate Next control and count")
 do
@@ -612,7 +675,18 @@ check(BS.loot.need.id==6 and BS.loot.incomingCard.position.text=="3/3" and BS.lo
 BS.loot.incomingCard.next.scripts.OnClick()
 BS.loot.carriedCard.prev.scripts.OnClick();BS.loot.carriedCard.next.scripts.OnClick()
 check(BS.loot.target.id==firstDrop and BS.loot.need.id==4 and #lootCalls==0 and deletions==countBefore,"both header pagers only navigate")
-check(BS.loot.drop.parent==BS.loot.carriedCard and BS.loot.leave.parent==BS.loot.incomingCard and BS.loot.keep.parent==BS.loot.carriedCard,"item decisions stay on their cards")
+check(BS.loot.drop.parent==BS.loot.carriedCard and BS.loot.leave.parent==BS.loot.incomingCard and BS.loot.actions.parent==BS.loot.carriedCard and not BS.loot.keep,"no one-click Keep on loot cards")
+do
+    local menu,ctrl,called=BS.ShowItemMenu,IsControlKeyDown
+    local item=BS.loot.row.item
+    local ignored,released=BS.char.ignored[item.id],BS.char.releasedKeeps[item.id]
+    BS.ShowItemMenu=function(r)called=r end
+    IsControlKeyDown=function()return true end
+    check(not BS.QuickItemClick(BS.loot.row,"RightButton"),"modified right click passes through without changing advice")
+    BS.loot.actions.scripts.OnClick(BS.loot.actions)
+    check(called==BS.loot.row and ignored==BS.char.ignored[item.id] and released==BS.char.releasedKeeps[item.id],"Actions opens the named stack without changing protection")
+    BS.ShowItemMenu,IsControlKeyDown=menu,ctrl
+end
 BS.loot.incomingCard.next.scripts.OnClick()
 check(BS.loot.need.id==5 and BS.loot.incomingCard.position.text=="2/3" and BS.loot.target.id==firstDrop,"Next loot changes incoming item independently of the compatible carried candidate")
 BS.Scan()

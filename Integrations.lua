@@ -39,7 +39,7 @@ function BS.RegisterBaganator()
             if not row then return false end
             if (row.letter or BS.marks[row.verdict])=="?" then return false end
             frame.label:SetText(BS.BadgeText(row))
-            if frame.SetWidth then frame:SetWidth(row.split and 22 or 14) end
+            if frame.SetWidth then frame:SetWidth((row.split or row.ignored) and 22 or 14) end
             return true
         end,
         function(parent)
@@ -62,7 +62,130 @@ function BS.UpdateMinimap()
     else icon:Refresh("Bag Steward", BS.char.minimap) end
 end
 
+-- Only count a bank-alt override once the game confirms that particular send.
+-- Preserve the original allocation while attachments leave their bag slots.
+local function recipient(name)
+    if type(name)~="string" then return end
+    local base,realm=name:match("^%s*([^%-]+)%-(.+)$")
+    if realm then
+        local localRealm=GetRealmName and GetRealmName()
+        local function key(s) return s:lower():gsub("[%s%-']","") end
+        if not localRealm or key(realm)~=key(localRealm) then return end
+        name=base
+    end
+    name=name:gsub("%s+"," "):match("^%s*(.-)%s*$"):lower()
+    if name~="" then return name end
+end
+
+local function signature(link,count)
+    local item=type(link)=="string" and link:match("item:[^|]+")
+    if item and type(count)=="number" and count>0 then return item.."#"..count end
+end
+
+local function snapshot()
+    local index={}
+    for _,row in ipairs(BS.rows or {}) do
+        local i=row.item
+        local key=signature(i.link,i.count)
+        if key then
+            local first=row.allocations and row.allocations[1]
+            local claim=first and first.claim
+            local code=row.letter or BS.marks[row.verdict]
+            local prior=index[key]
+            -- Identical stacks can have different destinations. Don't guess
+            -- when the composer cannot identify the physical source.
+            if not code or code=="?" or code=="B" or BS.IsSpellTotem(i.id)
+                or (row.bankUnits or 0)>0 or prior==false or prior and
+                (prior.badge~=code or prior.reason~=row.reason or prior.manual~=row.ignored) then
+                index[key]=false
+            else
+                index[key]={id=i.id,name=i.name or tostring(i.id),count=i.count,badge=code,verdict=row.verdict,
+                    reason=row.reason,rule=claim and claim.kind or "sale",provider=row.provider,
+                    manual=row.ignored,split=row.split,kept=row.localKeep,
+                    classID=i.classID,subClassID=i.subClassID,quality=i.quality,
+                    level=UnitLevel("player"),source=claim and type(claim.source)=="string" and claim.source or nil}
+            end
+        end
+    end
+    return index
+end
+
+function BS.WatchBankMail()
+    if BS.mailObserver or not (hooksecurefunc and SendMail and GetSendMailItem and GetSendMailItemLink) then return end
+    local f=CreateFrame("Frame")
+    BS.mailObserver=f
+    local recent,previous,attached,pending
+    local function observe()
+        if not recent then return end
+        local now={}
+        for slot=1,ATTACHMENTS_MAX_SEND or 12 do
+            local name,_,_,count=GetSendMailItem(slot)
+            if name then
+                local key=signature(GetSendMailItemLink(slot),count)
+                if key then
+                    local old=attached[slot]
+                    local record=recent[key]
+                    if record==nil then record=previous[key] end
+                    if old and old.key==key then record=old.record end
+                    now[slot]={key=key,record=record}
+                end
+            end
+        end
+        attached=now
+    end
+    BS.OnDecisionsChanged(function()
+        if recent then
+            observe()
+            previous,recent=recent,snapshot()
+        end
+    end)
+    local function dispatch(to)
+        if not recent then return end
+        local api=MailStewardOrderAPI
+        local address=recipient(to)
+        if not address or not api or not api.MaterialStatus then return end
+        local status=api.MaterialStatus()
+        if not status or recipient(status.bankName)~=address then return end
+        observe()
+        local rows={}
+        for _,part in pairs(attached) do
+            if part.record then rows[#rows+1]=part.record end
+        end
+        if #rows>0 then pending=rows end
+    end
+    hooksecurefunc("SendMail",function(to)
+        pending=nil
+        pcall(dispatch,to)
+    end)
+    for _,event in ipairs({"MAIL_SHOW","MAIL_SEND_INFO_UPDATE","MAIL_SEND_SUCCESS","MAIL_FAILED",
+        "SECURE_TRANSFER_CANCEL","MAIL_CLOSED"}) do f:RegisterEvent(event) end
+    f:SetScript("OnEvent",function(_,event)
+        if event=="MAIL_SHOW" then
+            pending,attached,previous,recent=nil,{},{},snapshot()
+        elseif event=="MAIL_SEND_INFO_UPDATE" then
+            observe()
+        elseif event=="MAIL_CLOSED" then
+            recent,previous,attached,pending=nil,nil,nil,nil
+        elseif event=="MAIL_SEND_SUCCESS" then
+            local confirmed=pending
+            pending=nil
+            attached={}
+            if not confirmed then return end
+            local log=BS.char.bankOverrides or {}
+            BS.char.bankOverrides=log
+            local at=time()
+            for _,record in ipairs(confirmed) do
+                local entry=BS.Copy(record)
+                entry.at=at
+                table.insert(log,1,entry)
+            end
+            while #log>300 do table.remove(log) end
+        else pending=nil end
+    end)
+end
+
 function BS.RegisterIntegrations()
+    BS.WatchBankMail()
     local ldb = LibStub and LibStub("LibDataBroker-1.1", true)
     if ldb then
         BS.broker = ldb:NewDataObject("Bag Steward", {
@@ -85,11 +208,12 @@ function BS.RegisterIntegrations()
                         BS.BadgeText(row))
                 end
                 t:AddLine("K keep · B bank · V vendor · A auction · D disenchant · X obsolete quest item", 0.8,0.8,0.8)
+                t:AddLine("K* Always keep on this character. Right-click in Your keeps for automatic advice.", 0.8,0.8,0.8)
                 t:AddLine(BS.BadgeSymbol("M").." Send to alt", 0.8,0.8,0.8)
                 t:AddLine("Excluded: kept items" .. (BS.db.ignoreTools and " and profession tools." or "."), 0.8,0.8,0.8)
                 t:AddLine("Unknowns sort last. Drag the minimap button to move it.", 0.8,0.8,0.8)
                 t:AddLine("Ctrl+D or left click: Make room | Shift-left: confirmed drop", 0.6,1,0.6)
-                t:AddLine("Right: settings  |  Ctrl-right: keep/unkeep candidate", 0.6,1,0.6)
+                t:AddLine("Right-click: settings", 0.6,1,0.6)
                 t:AddLine("Ctrl-left: sell at vendor | Ctrl-Shift-left: sell without prompting",0.6,1,0.6)
                 t:AddLine("Alt-left: Bank Plan  |  /bstew bank",0.6,1,0.6)
                 t:AddLine("Enable text in your LDB display for candidate and stack value.", 0.8,0.8,0.8)

@@ -8,3 +8,5 @@ lua5.1 tests/bank-plan.lua .
 lua5.1 tests/liquidation.lua .
 lua5.1 tests/allocator.lua .
 lua5.1 tests/allocator-host.lua .
+lua5.1 tests/manual-badges.lua .
+lua5.1 tests/bank-overrides.lua .

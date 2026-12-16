@@ -228,6 +228,44 @@ local function showText(title,body)
     auditWindow.scroll:SetVerticalScroll(0)
 end
 
+function BS.BankOverrideReport()
+    local log=BS.char.bankOverrides or {}
+    local lines={"Confirmed sends to your bank alt on this character.",
+        "Last 300 stacks with a non-bank badge. Your recommendations stay unchanged.",""}
+    if #log==0 then return table.concat(lines,"\n").."No confirmed overrides recorded yet." end
+    local groups,ordered={},{}
+    for _,entry in ipairs(log) do
+        local badge=BS.BadgeSymbol(entry.badge,entry.manual)..(entry.split and "+" or "")
+        local key=badge.." "..entry.id
+        if not groups[key] then
+            groups[key]={item=entry.name,badge=badge,stacks=0,total=0}
+            ordered[#ordered+1]=groups[key]
+        end
+        local g=groups[key]
+        g.total,g.stacks=g.total+entry.count,g.stacks+1
+    end
+    table.sort(ordered,function(a,b)
+        if a.stacks~=b.stacks then return a.stacks>b.stacks end
+        return a.item<b.item
+    end)
+    lines[#lines+1]="|cffffd100Most frequent overrides|r"
+    for i=1,math.min(10,#ordered) do
+        local g=ordered[i]
+        lines[#lines+1]=("%s  %s   ·   %d stacks   ·   %d items"):format(g.badge,g.item,g.stacks,g.total)
+    end
+    lines[#lines+1]="\n|cffffd100Recent sends and original advice|r"
+    for _,e in ipairs(log) do
+        local mark=BS.BadgeSymbol(e.badge,e.manual)..(e.split and "+" or "")
+        lines[#lines+1]=("%s   %s   %s x%d   ·   Level %d"):format(date("%b %d %H:%M",e.at),mark,e.name,e.count,e.level)
+        lines[#lines+1]=(e.reason or e.verdict).."\n"
+    end
+    return table.concat(lines,"\n")
+end
+
+function BS.ShowBankOverrides()
+    showText("Bank mail overrides",BS.BankOverrideReport())
+end
+
 function BS.ShowPlanReport(query)
     if not BS.initialized then return end
     BS.Scan()

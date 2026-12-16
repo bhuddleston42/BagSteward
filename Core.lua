@@ -251,6 +251,19 @@ function BS.QueueScan(clear)
     C_Timer.After(0.2, function() BS.scanQueued = false; BS.Scan() end)
 end
 
+-- Returning to automatic advice is different from forcing Stop keeping.
+function BS.UseAutomaticAdvice(row)
+    local item=row and row.item
+    local id=item and item.id
+    if not id or BS.char.banked[id] then return end
+    if not (BS.char.ignored[id] or BS.char.releasedKeeps[id] or BS.char.releasedQuestKeeps[id]) then return end
+    BS.char.ignored[id],BS.char.releasedKeeps[id],BS.char.releasedQuestKeeps[id]=nil,nil,nil
+    if BS.selected and BS.selected.id==id then BS.selected=nil end
+    BS.absentSelected=nil
+    BS.notice="Automatic advice restored for "..(item.link or item.name or tostring(id)).."."
+    BS.Scan()
+end
+
 function BS.SetIgnored(row, value)
     if not row then return end
     local item = row.item
@@ -289,11 +302,8 @@ function BS.QuickItemClick(row,button)
     if row and row.absent and button=="LeftButton" and (IsControlKeyDown() or IsShiftKeyDown()) then
         BS.Print("That item is not in your bags.");return true
     end
-    if button=="RightButton" and IsControlKeyDown() then
-        if row and row.altMailExcluded then BS.SetAltBagExcluded(row,false)
-        elseif row then BS.SetIgnored(row,not BS.IsKept(row)) end
-        return true
-    elseif button=="LeftButton" and IsControlKeyDown() then
+    -- A right click only opens a menu or settings, even with modifiers.
+    if button=="LeftButton" and IsControlKeyDown() then
         if IsShiftKeyDown() and row then
             BS.ExecuteAction(row.item,true)
         else
@@ -502,7 +512,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
         BS.QueueScan(event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
     end
 end)
-for _, event in ipairs({"ADDON_LOADED", "PLAYER_LOGIN", "BAG_UPDATE_DELAYED",
+for _, event in ipairs({"ADDON_LOADED", "PLAYER_LOGIN", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED",
     "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT", "PLAYER_REGEN_ENABLED",
     "PLAYER_MONEY", "PLAYER_LEVEL_UP", "SPELLS_CHANGED", "QUEST_LOG_UPDATE",
     "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN",
