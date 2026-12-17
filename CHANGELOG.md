@@ -1,3 +1,7 @@
+## 0.8.1
+
+- Hover over a stack with a + badge to see the split and which characters need supplies. Passive guide steps for quests ten or more levels below you no longer reserve materials. Accepted quests and current steps stay protected.
+
 ## 0.8.0
 
 - Save named profiles for review layout, advice, confirmations and controls. Share future changes or copy settings once.

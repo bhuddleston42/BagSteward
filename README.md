@@ -2,6 +2,8 @@
 
 Running out of space in your bags? Bag Steward protects quest items and supplies you or your alts still need, then finds the cheapest thing to drop. It compares that with the new loot and shows you which is worth keeping. Choose **Drop stack and loot** to make room or **Leave loot** to keep what you have.
 
+A **+** on a bag badge means the stack has more than one destination. Hover over the stack for the quantities and any outstanding requests. Split the stack before selling or mailing the surplus.
+
 ![With all 44 slots full, Bag Steward recommends dropping Dalaran Sharp worth 6 copper to loot Baron Longshore’s Head for a quest.](assets/make-room-baron-longshore.png)
 
 Click the Bag Steward minimap icon or type `/bstew` to open **Make room**. Choose **Review all bags** to browse your inventory. Right-click a stack and choose **Details** to see why it got its recommendation.

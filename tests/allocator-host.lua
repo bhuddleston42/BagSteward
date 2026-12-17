@@ -15,6 +15,11 @@ InCombatLockdown = function() return false end
 CursorHasItem = function() return false end
 CreateFrame = function() return {RegisterEvent=noop, SetScript=noop} end
 StaticPopupDialogs, SlashCmdList = {}, {}
+local tooltipHook
+GameTooltip={SetBagItem=noop}
+hooksecurefunc=function(t,k,f)
+    if t==GameTooltip and k=="SetBagItem" then tooltipHook=f end
+end
 for _,name in ipairs({"Engine","QuestNeeds","Providers","Supplies","Bank","Core","Integrations",
     "BankRecipeRanks","BankPlan","BankPlanHost","BankPlanUI","PlanDetails"}) do
     assert(loadfile(source.."/"..name..".lua"))("BagSteward", bs)
@@ -181,6 +186,76 @@ local function routes(row)
     end
     eq(total,row.item.count,"route quantities exhaust exactly this stack")
     return counts
+end
+
+-- The catalogue's quest quantity is independent of another crafter's demand.
+do
+    local oldLevel,oldRXP=UnitLevel,bs.GetRXP
+    UnitLevel=function() return 15 end
+    local ingredient=3172
+    carried={item(ingredient,10,1)}
+    carried[1].vendor=18
+    facts[ingredient]={known=true,price={copper=17,source="Auctionator"},keep={marked=true,tags={"keep"},need=3},
+        quests={needs={418},keepUpTo=3}}
+    ProfessionStewardAPI.GetMaterialDemand=function(guid)
+        if guid==peer then return {version=1,at=time(),projects={{name="Cooking",stages={
+            {recipe="Blood Sausage",materials={[ingredient]={need=1}}}
+        }}}} end
+    end
+    bs.Scan()
+    local result=compareViews(carried[1])
+    eq(result.localKeep,0,"untracked catalogue quest")
+    eq(result.bankUnits,1,"bank only the other project's shortfall")
+    eq(result.extra,9,"remaining surplus")
+    local lines={}
+    local tip={AddLine=function(_,line) lines[#lines+1]=line end,Show=noop}
+    tooltipHook(tip,0,1)
+    assert(lines[1]:find("Bank 1",1,true) and lines[1]:find("Vendor 9",1,true),lines[1])
+    eq(lines[2],"Artisan needs 1 for Blood Sausage","explain the split")
+    carried[1].count=9
+    tooltipHook(tip,0,1)
+    eq(#lines,2,"stale split must disappear")
+    carried[1].count=10
+    local originalGuid=C_Item.GetItemGUID
+    C_Item.GetItemGUID=function() return "different stack" end
+    tooltipHook(tip,0,1)
+    eq(#lines,2,"same item and count in a reused slot")
+    C_Item.GetItemGUID=originalGuid
+    -- Synthetic low-level guide quest, independent of the recipe above.
+    local step={elements={{tag="collect",questId=12345,id=ingredient,qty=3}}}
+    local level=5
+    LibQuestieDB={RequireContract=function() return true end,Quest={Get=function(_,key)
+        if key=="questLevel" then return level end
+    end}}
+    bs.GetRXP=function() return {currentGuide={steps={step,{}}},GetGuideProgress=function()return 2 end} end
+    bs.RebuildQuestNeeds()
+    assert(not bs.GetQuestUse(carried[1]),"old unaccepted guide step at level 15")
+    local savedInfo=C_QuestLog.GetInfo
+    C_QuestLog.GetInfo=function()return {questID=12345,title="Old quest"} end
+    questObjective={type="item",itemID=ingredient,numRequired=3}
+    bs.RebuildQuestNeeds()
+    eq(bs.GetQuestUse(carried[1]).required,3,"accepted low-level quest is protected once")
+    questObjective,C_QuestLog.GetInfo=nil,savedInfo
+    step.active=true
+    bs.RebuildQuestNeeds()
+    eq(bs.GetQuestUse(carried[1]).required,3,"active gather survives")
+    step.active=false
+    level=6
+    bs.RebuildQuestNeeds()
+    eq(bs.GetQuestUse(carried[1]).required,3,"below cutoff")
+    level=5
+    bs.GetRXP=oldRXP
+    local goal={questid=12345,action="get",targetid=ingredient,count=3,IsVisible=function()return true end}
+    ZygorGuidesViewer={CurrentStepNum=1,CurrentGuide={fully_parsed=true,steps={{},
+        {AreRequirementsMet=function()return true end,goals={goal}}}}}
+    bs.RebuildQuestNeeds()
+    assert(not bs.GetQuestUse(carried[1]),"passive outlevelled Zygor step")
+    ZygorGuidesViewer.CurrentStepNum=2
+    bs.RebuildQuestNeeds()
+    eq(bs.GetQuestUse(carried[1]).required,3,"current Zygor step")
+    ZygorGuidesViewer,LibQuestieDB,ProfessionStewardAPI.GetMaterialDemand=nil,nil,nil
+    facts[ingredient],carried,UnitLevel=nil,{},oldLevel
+    bs.RebuildQuestNeeds()
 end
 
 -- One physical stack supplies two different characters. Neither the local

@@ -85,6 +85,39 @@ function P.AllocationText(row)
     return table.concat(parts," · ")
 end
 
+-- The other tooltip providers describe possible uses. Show the exact
+-- allocation behind the plus badge without evaluating or moving items.
+local function splitTooltip(tip,bag,slot)
+    if not BS.initialized or not BS.bySlot or type(bag)~="number" or type(slot)~="number"
+        or not C_Container or not C_Container.GetContainerItemInfo then return end
+    local cached=BS.bySlot[bag..":"..slot]
+    if not cached or not cached.split then return end
+    local info=C_Container.GetContainerItemInfo(bag,slot)
+    if not info or not info.itemID then return end
+    local guid=info.itemGUID
+    if not guid and cached.item.guid and C_Item and C_Item.GetItemGUID and ItemLocation and ItemLocation.CreateFromBagAndSlot then
+        guid=C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(bag,slot))
+    end
+    local row=BS.Decision(bag,slot,info.itemID,info.hyperlink,info.stackCount or 1,guid)
+    if not row then return end
+    tip:AddLine("Bag Steward  "..BS.BadgeText(row).."  "..P.AllocationText(row),1,.82,0,true)
+    local _,requests=coverage(row)
+    local needs={}
+    for _,request in pairs(requests or {}) do
+        if (request.shortfall or 0)>0 then
+            needs[#needs+1]=("%s needs %d for %s"):format(request.name or "Alt",request.shortfall,
+                request.source or "recorded demand")
+        end
+    end
+    table.sort(needs)
+    for i=1,math.min(2,#needs) do tip:AddLine(needs[i],.9,.9,.9,true) end
+    if #needs>2 then tip:AddLine(("and %d more in Bank Plan"):format(#needs-2),.8,.8,.8) end
+    tip:Show()
+end
+if GameTooltip and GameTooltip.SetBagItem and hooksecurefunc then
+    hooksecurefunc(GameTooltip,"SetBagItem",splitTooltip)
+end
+
 local function competingUses(row)
     local lines,seen={},{}
     for _,entry in ipairs(row.trace or {}) do

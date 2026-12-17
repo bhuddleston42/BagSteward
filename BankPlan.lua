@@ -386,7 +386,7 @@ function P.Demand(roster, orders, stockNames, now, stock, prices)
                     for id,item in pairs(part.materials) do
                         local n=item.need
                         add(forecast,id,n)
-                        source(id,"Profession Steward")
+                        source(id,part.recipe or project.name or "Profession Steward")
                         if depth==1 and fresh and not part.partial then
                             add(immediate,id,n)
                             add(confirmed,id,n)

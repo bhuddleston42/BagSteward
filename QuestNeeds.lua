@@ -69,6 +69,14 @@ local function ZygorProgress()
     end
 end
 
+-- A guide can retain skipped collections and optional future branches. Only
+-- suppress passive entries when both the log and the quest level are known.
+local function staleGuideQuest(map,active,id,current,level)
+    if not map.logKnown or active[id] or current or not level or level<=0 then return false end
+    local player=UnitLevel and UnitLevel("player")
+    return player and player>=level+10
+end
+
 local function ZygorNeeds(map,lib,active,guide,current)
     local seen = {}
     for index=current,#guide.steps do
@@ -79,7 +87,8 @@ local function ZygorNeeds(map,lib,active,guide,current)
                 local collect = goal.action=="get" or goal.action=="collect"
                 local handIn = goal.action=="turnin" or goal.action=="accept"
                 if id and id>0 and (collect or handIn) and (active[id] or not Done(id))
-                    and Safe(goal.IsVisible,goal) then
+                    and Safe(goal.IsVisible,goal)
+                    and not staleGuideQuest(map,active,id,index==current,tonumber(DB(lib,id,"questLevel"))) then
                     local title = DB(lib,id,"name") or goal.quest or ("Quest "..id)
                     local source = "Zygor step "..index
                     map.zygorQuests[id] = true
@@ -146,6 +155,9 @@ function BS.RebuildQuestNeeds()
                 local title=usable and (DB(lib,id,"name") or element.title or ("Quest "..id))
                 local minimum=usable and tonumber(DB(lib,id,"requiredLevel"))
                 local questLevel=usable and tonumber(DB(lib,id,"questLevel"))
+                if usable and staleGuideQuest(map,active,id,step.active or index==current,questLevel) then
+                    usable=false
+                end
                 local later=usable and not active[id] and
                     ((minimum and minimum>UnitLevel("player")) or
                     (not step.active and index>current and questLevel and questLevel>UnitLevel("player")))
