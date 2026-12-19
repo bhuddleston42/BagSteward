@@ -67,6 +67,12 @@ Broker Steward brings your existing position over automatically. If a slot in an
 - **Daylight** — In **Info Panel**, choose **Bag Steward** for a **Data Texts** slot.
 - **Standalone bars** — Try [Broker Steward](https://github.com/bhuddleston42/BrokerWarden), Titan Panel, or Bazooka.
 
+## UI support
+
+The review window uses your **Daylight** bag skin and accent color. With the standard **Blizzard UI**, it uses its own window. You can see action badges directly on stacks in **Daylight** and **Baganator**.
+
+The **Profiles** window automatically matches **Daylight**, **Ellesmere UI** or **ForeverForge UI**. With the standard **Blizzard UI**, it uses Blizzard controls.
+
 ## Player reference
 
 ### Setup and controls
