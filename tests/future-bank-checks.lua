@@ -148,7 +148,10 @@ BS.questNeeds.logKnown=true
 facts[3172].keep.always=true
 check(judge(intestines).letter=="K","explicit ItemTree Keep wins")
 facts[3172].keep.always=nil;facts[3172].quests.keepUpTo=nil
-check(judge(intestines).letter=="K","other ItemTree keeps survive the quest check")
+check(judge(intestines).letter=="V","a general keep without a concrete use does not reserve the reagent")
+facts[3172].keep.need=3
+check(judge(intestines).letter=="K","a separate material need still protects a reagent")
+facts[3172].keep.need=nil
 facts[3172].quests.keepUpTo=3
 local function visible() return true end
 local function step(goals) return {AreRequirementsMet=visible,goals=goals or {}} end

@@ -94,6 +94,8 @@ function CursorHasItem() return cursor~=nil end
 function GetCursorInfo() if cursor then return "item",cursor.id,cursor.link end end
 local deletions,sales=0,0
 function DeleteCursorItem() deletions=deletions+1;cursor=nil end
+function IsControlKeyDown() return false end
+function IsShiftKeyDown() return false end
 function StaticPopup_Show(key,detail,_,data) PopupKey,PopupDetail,PopupData=key,detail,data end
 function hooksecurefunc(target,key,after) local old=target[key];target[key]=function(...) local result=old(...);after(...);return result end end
 local messages={}
@@ -156,6 +158,12 @@ for _,file in ipairs({"Engine.lua","Prices.lua","QuestNeeds.lua","Providers.lua"
 end
 local checks=0
 local function check(ok,message) assert(ok,message);checks=checks+1 end
+if arg[3]=="loot-events" then
+    assert(loadfile(arg[2].."/loot-events.lua"))()(BS,check,timers,items,itemData)
+    check(deletions==0 and sales==0 and not cursor,"loot updates never initiate item actions")
+    print(("Passed %d loot event checks."):format(checks))
+    return
+end
 BagStewardDB={duration=1,evaluator="legacy",confirmDrop=false,sharedGuidanceMigration=true}
 BS.Initialize()
 check(BS.db.duration==1 and BS.db.evaluator=="legacy" and BS.db.confirmDrop==false,"existing appraisal and confirmation preferences survive public update")
@@ -179,7 +187,7 @@ do
     Auctionator={API={v1={GetAuctionPriceByItemLink=function(_,link) if link=="item:2" then return 50000 end end,
         GetAuctionAgeByItemLink=function()return 0 end}}}
     BS.ClearPrices(); BS.Scan()
-    check(BS.ConfiguredEvaluator()=="practical" and BS.ActiveEvaluator()=="legacy","bank loadout keeps Practical preference")
+    check(BS.ConfiguredEvaluator()=="practical" and BS.ActiveEvaluator()=="practical","Practical works without ItemTree")
     check(row(1).letter=="V" and row(1).loss==10 and row(2).letter=="A","standalone stack value and Auctionator badges")
     check(BS.BadgeLetter(nil,items[2],0,2)=="A","exact badge matches shared fallback row")
     BS.char.banked[2]=true;BS.char.ignored[1]=true;BS.Scan()
@@ -190,13 +198,62 @@ do
     BS.SelectEvaluator("itemtree");check(row(1).unknown and row(1).provider=="itemtree","explicit ItemTree remains strict")
     BS.SelectEvaluator("practical")
     C_AddOns.IsAddOnLoaded=function()return true end;BS.Scan()
-    check(row(1).unknown and row(1).provider=="practical","loaded addon with delayed API stays safe")
+    check(row(1).letter=="V" and row(2).letter=="A" and row(1).provider=="practical","delayed API does not block native prices")
     ItemTreeAPI,C_AddOns,Auctionator=api,addons,auctions
     BS.ClearPrices(); BS.Scan()
     check(BS.db.evaluator=="practical" and row(3).letter=="K" and row(3).provider=="practical","ItemTree resumes without changing settings")
 end
 check(row(2).verdict=="Vendor","hypothetical gun training does not keep the gun")
 check(row(3).verdict=="Keep","an actually usable upgrade is still kept")
+do
+    local explanation=BS.DetailText(row(3))
+    check(explanation:find("Usable gear upgrades",1,true) and explanation:find("Make room",1,true)
+        and explanation:find("Whole-stack value",1,true),"Details names the applied rule, appraisal and drop priority")
+    local advice=BS.options.checks.showBagAdvice
+    check(BS.db.showBagAdvice and BS.defaults.showBagAdvice,"bag tooltip on by default")
+    for _,on in ipairs({false,true}) do
+        advice:SetChecked(on)
+        advice.scripts.OnClick(advice)
+        check(BS.db.showBagAdvice==on,"bag tooltip switch changes the saved setting")
+    end
+    BS.options.keepRules.scripts.OnClick()
+    local panel=BS.rulePanel
+    for _,rule in ipairs(BS.keepRules) do
+        check(panel.checks[rule[1]] and BS.ruleTitles[rule[1]]==rule[2],"every rule is listed in settings")
+        local control=panel.checks[rule[1]]
+        check(control.checked==BS.KeepEnabled(rule[1]),"current state shown for "..rule[2])
+        local previous=BS.KeepEnabled(rule[1])
+        control.scripts.OnClick()
+        check(control.checked~=previous and BS.db[rule[1]]==control.checked,"changes "..rule[2])
+        control.scripts.OnClick()
+        check(control.checked==previous and BS.db[rule[1]]==previous,"restores "..rule[2])
+    end
+    panel.checks.keepGear.scripts.OnClick()
+    check(not BS.db.keepGear and row(3).verdict~="Keep","turning off the upgrade rule immediately removes its Keep")
+    BS.char.ignored[3]=true
+    BS.Scan()
+    check(row(3).ignored and BS.DetailText(row(3)):find("Always keep",1,true),"manual Keep remains independent")
+    panel.reset.scripts.OnClick()
+    check(BS.db.keepGear and row(3).ignored and BS.DetailText(row(3)):find("Also matches Usable gear upgrades",1,true),"reset restores automatic rules without removing manual choices")
+    BS.char.ignored[3]=nil
+    BS.Scan()
+    panel:Hide()
+    local prior=BS.BankPlanner
+    BS.BankPlanner={Lookup=noop,Refresh=noop,UpdateWindow=noop}
+    assert(loadfile(source.."/PlanDetails.lua"))("BagSteward",BS)
+    SlashCmdList.BAGSTEWARD("why 0:3")
+    check(BagStewardPlanReport.body.text:find(BS.DetailText(row(3)),1,true),"why by slot shows the complete Details explanation")
+    SlashCmdList.BAGSTEWARD("why")
+    check(BagStewardPlanReport.body.text:find("First choice",1,true),"why without an argument explains the recommendation")
+    local pick={keep=1,letter="K",item=row(3).item}
+    BS.BankPlanner.Lookup=function(_,slot) if slot==3 then return pick end end
+    BS.BankPlanner.Explain=function() return "Reserved" end
+    check(BS.ValidateTarget(row(3).item,false),"Bank Plan advice does not veto a chosen drop")
+    pick.split=true
+    check(BS.ValidateTarget(row(3).item,false),"a partial reserve is also only advice")
+    BagStewardPlanReport:Hide()
+    BS.BankPlanner=prior
+end
 assert(loadfile((arg[2] or source.."/tests").."/keep-triage-cases.lua"))()(BS,check)
 assert(loadfile((arg[2] or source.."/tests").."/quick-sell-cases.lua"))()(BS,check)
 check(BS.BadgeLetter(facts[2],items[2])=="V","badge agrees about the untrained gun")
@@ -237,7 +294,7 @@ facts[2].keep.always=true;BS.Scan()
 check(row(2).verdict=="Keep","explicit ItemTree Always Keep overrides the practical gear rule")
 facts[2].keep.always=nil;BS.Scan()
 ready=false;BS.Scan()
-check(row(1).unknown and row(1).verdict=="Review","missing ItemTree data stays unknown")
+check(row(1).verdict=="Vendor" and row(1).loss==10,"vendor value survives missing ItemTree data")
 check(row(1).provider=="practical","missing data does not silently invoke legacy appraisal")
 ready=true;BS.Scan()
 BS.SetIgnored(row(2),true)
@@ -248,8 +305,20 @@ BS.SelectEvaluator("itemtree")
 check(row(2).verdict=="Keep","the unmodified ItemTree evaluator remains explicitly selectable")
 BS.SelectEvaluator("practical")
 check(row(2).verdict=="Vendor","switching back replaces the evaluator rather than combining scores")
-BS.GetQuote=function() error("legacy appraisal must not run") end
-BS.Scan();check(row(1).verdict=="Vendor","practical uses only its selected facts/price path")
+do
+    local native,original=BS.GetQuote,facts[1]
+    BS.GetQuote=function(i) if i.id==1 then return {ah=50000,age=0} end return {} end
+    BS.Scan()
+    check(row(1).letter=="A","native auction price takes precedence over ItemTree Vendor")
+    facts[1]={known=true,keep={marked=true,tags={"keep"}}}
+    BS.Scan()
+    check(row(1).letter=="A","a generic ItemTree Keep cannot displace the appraisal")
+    facts[1].keep.always=true
+    BS.Scan()
+    check(row(1).letter=="K","an explicit keep still protects the item")
+    facts[1],BS.GetQuote=original,native
+    BS.Scan()
+end
 BS.RegisterEvaluator("custom",{label="Test provider",Evaluate=function(item) return {item=item,count=item.count,
     verdict="Vendor",letter="V",loss=123,unknown=false,reason="Test",quote={}} end})
 BS.SelectEvaluator("custom");check(row(1).loss==123,"third-party evaluators are pluggable")
@@ -324,7 +393,7 @@ local selected=BS.Copy(row(1).item)
 BS.RequestAction(row(1),false)
 check(PopupData.target.id==1 and deletions==0,"confirmation captures the named target without deleting it")
 BS.SetIgnored(row(1),true)
-check(not BS.ExecuteAction(PopupData.target,false),"keeping the item cancels its already-open drop confirmation")
+check(BS.ValidateTarget(PopupData.target,false),"adding a Keep leaves the selected stack actionable")
 BS.SetIgnored(row(1),false);BS.Scan()
 combat=true;check(not BS.ValidateTarget(row(1).item,false),"combat blocks deletion")
 combat=false
@@ -356,7 +425,7 @@ BS.Scan()
 local formerlySpare=BS.Copy(row(1).item)
 check(row(1).verdict=="Vendor","better food carried makes the old fallback spare")
 items[2]=nil
-check(not BS.ValidateTarget(formerlySpare,false),"confirmation rebuilds supplies and protects newly essential food before queued rescan")
+check(BS.ValidateTarget(formerlySpare,false),"changing supply priorities does not veto a click")
 BS.OpenGuidance()
 BS.loot.left,BS.loot.top=400,900
 BS.ShowDetails(row(1),BS.loot)
@@ -408,20 +477,17 @@ for _,candidate in ipairs(BS.ranked) do if candidate.item.id==3 then suggested=t
 check(not suggested,"kept items remain excluded from automatic suggestions")
 local menu=BS.GetItemActions(kept)
 check(menu.keep.enabled and menu.keep.label=="Stop keeping" and menu.drop.enabled,"automatic Keep offers both explicit right-click overrides")
-PopupData=nil;BS.RequestAction(kept,false)
-check(PopupData==nil,"ordinary drop requests still do not suggest or bypass a Keep")
-local oldConfirm=BS.db.confirmDrop;BS.db.confirmDrop=false;menu.drop.run()
-check(PopupData and PopupData.providerOverride.allowKeep and PopupDetail:find("Override Keep",1,true),"right-click Keep override always requires an explanatory confirmation")
-local confirmed=PopupData
-check(not BS.ExecuteAction(confirmed.target,false,nil,true),"a boolean is not a confirmed Keep override")
+local oldConfirm=BS.db.confirmDrop
+BS.db.confirmDrop=true;PopupData=nil;menu.drop.run()
+check(PopupData and PopupData.target.id==3 and not PopupDetail:find("Override",1,true),"ordinary confirmation when enabled is the only prompt")
+BS.db.confirmDrop=false;PopupData=nil
 menu.keep.run()
 check(row(3).verdict~="Keep" and BS.char.releasedKeeps[3],"Stop keeping releases the provider recommendation persistently")
 BS.SetIgnored(row(3),true)
 check(row(3).verdict=="Keep" and not BS.char.releasedKeeps[3],"Keep item restores advice after an explicit release")
 local previousDeletes=deletions
 BS.GetItemActions(row(3)).drop.run()
-StaticPopupDialogs[PopupKey].OnAccept(nil,PopupData)
-check(deletions==previousDeletes+1 and BS.char.ignored[3],"confirmed right-click drop deletes the exact kept stack without releasing future copies")
+check(not PopupData and deletions==previousDeletes+1 and BS.char.ignored[3],"one menu click drops the kept stack without releasing future copies")
 itemData[2901]={name="Mining Pick",price=10,class=2,quality=1,usable=true,required=1}
 facts[2901]={known=true,keep={tags={"vendor"},line="Tool"}}
 items[3]={itemID=2901,hyperlink="item:2901",stackCount=1,isBound=false,guid="tool"}
@@ -434,8 +500,8 @@ facts[901]={known=true,keep={tags={"keep"},marked=true,line="Quest use"}}
 items[3]={itemID=901,hyperlink="item:901",stackCount=1,isBound=true,guid="quest"}
 BS.Scan()
 check(row(3).questKeep and BS.GetItemActions(row(3)).drop.enabled,"right-click delete remains available on a quest reserve")
-BS.GetItemActions(row(3)).drop.run()
-check(PopupData.providerOverride.allowKeep and PopupDetail:find("QUEST ITEM",1,true),"quest deletion confirmation names its warning without vetoing the choice")
+BS.db.confirmDrop=true;BS.GetItemActions(row(3)).drop.run()
+check(PopupData and PopupDetail:find("Quest item",1,true),"optional confirmation names a quest item")
 local questDeletes=deletions
 StaticPopupDialogs[PopupKey].OnAccept(nil,PopupData)
 check(deletions==questDeletes+1,"confirmed right-click deletion can dispose of the chosen quest item")
@@ -443,9 +509,9 @@ local bridge={IsKeep=function()return true end}
 DaylightUI={GetModule=function()return {ns={ItemTree=bridge}}end}
 BS.ConnectEvaluator()
 BS.char.releasedKeeps[901]=true
-check(bridge.IsKeep({itemId=901})==false,"Daylight keep bridge honors the user's release")
+check(bridge.IsKeep({itemId=901})==true,"releasing an item does not change Daylight settings")
 BS.char.releasedKeeps[901]=nil;BS.char.ignored[901]="Quest object"
-check(bridge.IsKeep({itemId=901})==true,"Daylight keep bridge also honors a restored manual Keep")
+check(bridge.IsKeep({itemId=901})==true,"Daylight keeps its own verdict when a manual Keep is restored")
 BS.db.confirmDrop=oldConfirm
 DaylightUI=nil -- completed-quest fixtures use the normal public-facts translation
 local function leftover(overrides, advice, context)
@@ -524,6 +590,34 @@ end
 local function finishQuick()
     BS.events.scripts.OnEvent(BS.events,"BAG_UPDATE_DELAYED")
 end
+do
+    local prior=resetQuick(false)
+    BS.db.confirmDrop=false
+    BS.char.ignored={[1]=true,[2]=true,[3]=true}
+    BS.Scan()
+    local probe=setmetatable({},{__index=BS})
+    assert(loadfile(source.."/Integrations.lua"))("BagSteward",probe)
+    probe.WatchBankMail,probe.UpdateMinimap,probe.RegisterBaganator=noop,noop,noop
+    local oldLib,oldAlt=LibStub,IsAltKeyDown
+    LibStub=function() return {NewDataObject=function(_,_,value) return value end} end
+    IsAltKeyDown=function() return false end
+    probe.RegisterIntegrations()
+    local candidate=probe.ranked[1]
+    check(candidate.lastResort and probe.broker.text:find(candidate.item.name,1,true),"broker displays its exact last-resort candidate")
+    shift=true
+    probe.broker.OnClick(nil,"LeftButton")
+    shift=false
+    check(not PopupData and deletions==prior+1 and not items[candidate.item.slot],"Shift-click on broker discards the displayed Keep without prompting")
+    finishQuick()
+    LibStub,IsAltKeyDown=oldLib,oldAlt
+end
+for _,choice in ipairs({"ignored","banked"}) do
+    local prior,shown,incoming=resetQuick(true)
+    BS.char[choice][shown.id]=true
+    check(BS.QuickDropShown(shown,incoming) and deletions==prior+1 and not PopupData,"a changed "..choice.." recommendation never vetoes a direct drop")
+    finishQuick()
+    check(#lootCalls==1 and BS.char[choice][shown.id],"the selected loot follows and the saved preference remains")
+end
 local countBefore,target,need=resetQuick(true)
 BS.loot.drop.scripts.OnClick()
 check(PopupData and deletions==countBefore and #lootCalls==0,"normal Make room click still confirms and never loots")
@@ -557,14 +651,13 @@ for _,change in ipairs({
     function()items[1].isLocked=true end,
     function()combat=true end,
     function()cursor={id=2,link="item:2"}end,
-    function()BS.char.ignored[1]="Keep"end,
-    function()BS.char.banked[1]="Bank"end,
+
     function()lootQuantity=2 end,
     function()lootSource="corpse-b"end,
     function()BS.lootSession=BS.lootSession+1 end,
 })do
     countBefore,target,need=resetQuick(true);change()
-    check(not BS.QuickDropShown(target,need) and deletions==countBefore and #lootCalls==0,"quick shortcut revalidates stack, Keep/Bank, cursor, combat and loot identity before deletion")
+    check(not BS.QuickDropShown(target,need) and deletions==countBefore and #lootCalls==0,"quick shortcut revalidates stack, cursor, combat and loot identity before deletion")
 end
 for _,change in ipairs({
     function()BS.lootOpen=false end,

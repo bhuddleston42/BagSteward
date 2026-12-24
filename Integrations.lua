@@ -7,7 +7,7 @@ function BS.UpdateBroker()
     local row = BS.ranked[1]
     if row then
         BS.broker.icon = row.item.icon or 133784
-        BS.broker.text = row.item.name .. " x" .. row.count .. " " ..
+        BS.broker.text = (row.lastResort and "Keep · " or "") .. row.item.name .. " x" .. row.count .. " " ..
             (row.unknown and "?" or BS.Money(row.loss)) .. (row.item.special and " (specialty slot)" or "")
     else
         BS.broker.icon = 133784
@@ -37,7 +37,7 @@ function BS.RegisterBaganator()
                 end
             end
             if not row then return false end
-            if (row.letter or BS.marks[row.verdict])=="?" then return false end
+            if (row.letter or BS.marks[row.verdict])=="?" and not BS.IsCrateReview(row) then return false end
             frame.label:SetText(BS.BadgeText(row))
             if frame.SetWidth then frame:SetWidth((row.split or row.ignored) and 22 or 14) end
             return true
@@ -192,7 +192,8 @@ function BS.RegisterIntegrations()
             type = "data source", label = "Bag Steward", text = "Scanning bags", icon = 133784,
             OnClick = function(_, button)
                 if button=="LeftButton" and IsAltKeyDown() then BS.OpenBankPlan(); return end
-                if BS.QuickItemClick(BS.ranked[1],button) then return
+                local row=BS.ranked[1]
+                if BS.QuickItemClick(row,button) then return
                 elseif button == "RightButton" then BS.OpenOptions()
                 elseif button == "LeftButton" then BS.ToggleReview() end
             end,
@@ -210,9 +211,13 @@ function BS.RegisterIntegrations()
                 t:AddLine("K keep · B bank · V vendor · A auction · D disenchant · X obsolete quest item", 0.8,0.8,0.8)
                 t:AddLine("K* Always keep on this character. Right-click in Your keeps for automatic advice.", 0.8,0.8,0.8)
                 t:AddLine(BS.BadgeSymbol("M").." Send to alt", 0.8,0.8,0.8)
-                t:AddLine("Excluded: kept items" .. (BS.db.ignoreTools and " and profession tools." or "."), 0.8,0.8,0.8)
+                if BS.ranked[1] and BS.ranked[1].lastResort then
+                    t:AddLine("Last resort · "..BS.ranked[1].reason,1,.8,.3,true)
+                else
+                    t:AddLine("Keeps appear only as a last resort.",.8,.8,.8)
+                end
                 t:AddLine("Unknowns sort last. Drag the minimap button to move it.", 0.8,0.8,0.8)
-                t:AddLine("Ctrl+D or left click: Make room | Shift-left: confirmed drop", 0.6,1,0.6)
+                t:AddLine("Ctrl+D or left click: Make room | Shift-left: drop stack", 0.6,1,0.6)
                 t:AddLine("Right-click: settings", 0.6,1,0.6)
                 t:AddLine("Ctrl-left: sell at vendor | Ctrl-Shift-left: sell without prompting",0.6,1,0.6)
                 t:AddLine("Alt-left: Bank Plan  |  /bstew bank",0.6,1,0.6)

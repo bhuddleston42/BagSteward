@@ -93,10 +93,10 @@ return function(BS,check,source)
     CursorHasItem=function()return false end;GetCursorInfo=function()return nil end;InCombatLockdown=function()return false end
     local target=BS.Copy(zero.item)
     check(BS.ValidateTarget(target,false)~=nil,'ordinary disposal revalidation accepts unchanged obsolete evidence')
-    liveFacts.uses.current=1;check(BS.ValidateTarget(target,false)==nil,'new current use cancels a stale X action');liveFacts=facts()
-    liveFacts=nil;check(BS.ValidateTarget(target,false)==nil,'lost provider evidence cancels a stale X action');liveFacts=facts()
-    BS.questNeeds.active[38]=true;check(BS.ValidateTarget(target,false)==nil,'reaccepted quest cancels a stale X action');BS.questNeeds.active[38]=nil
-    ctx.ignored[900]=true;check(BS.ValidateTarget(target,false)==nil,'new manual Keep cancels a stale X action');ctx.ignored[900]=nil
+    liveFacts.uses.current=1;check(BS.ValidateTarget(target,false)~=nil,'new current use does not veto a chosen drop');liveFacts=facts()
+    liveFacts=nil;check(BS.ValidateTarget(target,false)~=nil,'lost provider evidence does not veto a chosen drop');liveFacts=facts()
+    BS.questNeeds.active[38]=true;check(BS.ValidateTarget(target,false)~=nil,'reaccepted quest does not veto a chosen drop');BS.questNeeds.active[38]=nil
+    ctx.ignored[900]=true;check(BS.ValidateTarget(target,false)~=nil,'new manual Keep does not veto a chosen drop');ctx.ignored[900]=nil
     target.count=3;check(BS.ValidateTarget(target,false)==nil,'exact-stack identity remains required')
     C_QuestLog=saved.log;LibQuestieDB=saved.lib;BS.questNeeds=saved.map;BS.rows=saved.rows;BS.ranked=saved.ranked;BS.bySlot=saved.bySlot
     BS.char=saved.char;BS.db=saved.db;BS.context=saved.context;BS.ReadItem=saved.read;BS.ReadCarriedItems=saved.carried

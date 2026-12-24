@@ -150,8 +150,8 @@ function BS.Tooltip(row,owner)
     elseif i.link then t:SetHyperlink(i.link)
     elseif i.id then t:SetItemByID(i.id)
     else t:Hide();return end
-    if row.ignored then
-        t:AddLine("K* Always keep on this character. Right-click for automatic advice.",.55,.95,.55,true)
+    if not same or not BS.bagTooltipHooked or BS.db.showBagAdvice==false then
+        BS.AddStackAdvice(t,row)
     end
     if not row.absent and i.bag~=nil and i.slot~=nil and BS.BankPlanner and BS.BankPlanner.StackStatus then
         t:AddLine(BS.BankPlanner.StackStatus(row),.7,.85,1,true)
@@ -161,9 +161,9 @@ end
 
 function BS.DetailText(row)
     if not row then return "" end
-    local providerText = BS.ProviderDetail and BS.ProviderDetail(row)
-    local planText=not row.absent and BS.BankPlanner and BS.BankPlanner.DecisionText and BS.BankPlanner.DecisionText(row,true)
-    if providerText then return planText and (planText.."\n\n"..providerText) or providerText end
+    local planText=not row.absent and BS.BankPlanner and BS.BankPlanner.DecisionText and BS.BankPlanner.DecisionText(row,true,true)
+    local providerText = BS.ProviderDetail and BS.ProviderDetail(row,planText)
+    if providerText then return providerText end
     local i,q=row.item,row.quote or {}
     if row.absent then
         return (i.name or ("Item "..i.id)).."\n"..(row.reason or "Not currently carried.")..
@@ -184,6 +184,7 @@ function BS.DetailText(row)
     t:AddLine((i.name or "Item") .. " x" .. i.count, 1, 1, 1)
     t:AddLine(BS.Color(row.verdict, row.verdict) .. ": " .. row.reason, 1, 1, 1, true)
     if planText then t:AddLine(planText,.7,.85,1,true) end
+    if BS.DecisionEvidence then t:AddLine(BS.DecisionEvidence(row),1,.85,.4,true) end
     if row.questClutter then t:AddLine(BS.QuestClutterDetail(row),1,.8,.3,true) end
     t:AddLine(" ")
     t:AddDoubleLine("Vendor, whole stack", BS.Money(row.vendor))
@@ -227,9 +228,11 @@ function BS.DetailText(row)
         t:AddLine((BS.context and BS.context.canDE) and "Disenchant known; check this item's eligibility and your skill." or
             "Disenchant not known; DE excluded from this character's verdict/drop value.", 1, 0.75, 0.3, true)
     end
-    t:AddDoubleLine("Extra return required over next route", BS.Money(row.threshold))
+    local auction = BS.AuctionContextText(row)
+    if auction then t:AddLine(auction,.65,.8,1,true) end
+    if row.de then t:AddDoubleLine("Minimum disenchant gain", BS.Money(math.ceil(row.deThreshold))) end
     t:AddDoubleLine("Time value", BS.Money(row.hourValue) .. "/hour" .. (BS.db.copperPerHour == 0 and " (level estimate)" or ""))
-    t:AddDoubleLine("Full-bag holding cost", BS.Money(row.holdingCost))
+    if auction then t:AddDoubleLine("Bag holding cost", BS.Money(row.holdingCost)) end
     t:AddDoubleLine("Modeled loss if whole stack dropped", row.unknown and "Uncertain" or BS.Money(row.loss))
     if row.unknown then t:AddLine("Unknowns sort after known values, not as free items.", 1, 0.75, 0.3, true) end
     local flags = {}
@@ -306,9 +309,14 @@ function BS.ShowDetails(row, owner)
     if not owner then
         owner=BS.review and BS.review:IsShown() and BS.review or BS.loot and BS.loot:IsShown() and BS.loot
     end
-    BS.PlaceDetails(f,owner)
     f.snapshot=BS.Copy(row)
-    f.body:SetText(BS.DetailText(f.snapshot))
+    local explanation=BS.DetailText(f.snapshot)
+    if row.provider=="practical" or row.provider=="itemtree" then
+        local item=row.item
+        explanation=(item.link or item.name or ("Item "..item.id)).." × "..row.count.." · "..row.verdict.."\n"..explanation
+    end
+    BS.PlaceDetails(f,owner)
+    f.body:SetText(explanation)
     f.content:SetHeight(math.max(1,f.body:GetStringHeight()+12))
     f.scroll:SetVerticalScroll(0)
     f:Show();focusBagWindow(f)
@@ -459,9 +467,9 @@ end
 function BS.ShowDisenchant(row)
     if InCombatLockdown() then BS.Print("Try again out of combat.");return false end
     local target=row and BS.Copy(row.item)
-    local item,why,current=BS.ValidateTarget(target,false,true,true)
+    local item,why=BS.ValidateTarget(target,false)
     if not item then BS.Print(why);return false end
-    local eligible,reason=BS.CanDisenchant(item,current.facts)
+    local eligible,reason=BS.CanDisenchant(item)
     if not eligible then BS.Print(reason);return false end
     if BS.pendingDisposal then BS.Print("Wait for the current item action to finish.");return false end
     local f=BS.disenchant
@@ -484,9 +492,9 @@ function BS.ShowDisenchant(row)
             if button~="LeftButton" then return end
             if SpellIsTargeting and SpellIsTargeting() then BS.Print("Finish or cancel your current spell target first.");return end
             if BS.pendingDisposal then BS.Print("Wait for the current item action to finish.");return end
-            local fresh,errorText,decision=BS.ValidateTarget(f.target,false,f.override)
+            local fresh,errorText=BS.ValidateTarget(f.target,false)
             if not fresh then BS.Print(errorText);return end
-            local canDE,whyNot=BS.CanDisenchant(fresh,decision.facts)
+            local canDE,whyNot=BS.CanDisenchant(fresh)
             if not canDE then BS.Print(whyNot);return end
             BS.BeginDisposal(fresh,false,"Disenchanted")
             self:SetAttribute("spell1",13262);self:SetAttribute("type1","spell")
@@ -499,7 +507,7 @@ function BS.ShowDisenchant(row)
         Button(f,"Cancel",100,270,-222,function()f:Hide()end)
         f:SetScript("OnHide",function()
             if not InCombatLockdown() then DisarmDisenchant(b) end
-            f.target,f.override=nil,nil
+            f.target=nil
         end)
         f:SetFrameRef("action",b)
         f:SetAttribute("_onstate-combat",[[
@@ -513,13 +521,12 @@ function BS.ShowDisenchant(row)
         RegisterStateDriver(f,"combat","[combat] combat; peace")
     end
     DisarmDisenchant(f.action)
-    f.target=BS.Copy(item);f.override={allowKeep=BS.IsKept(current)}
+    f.target=BS.Copy(item)
     f.icon:SetTexture(item.icon);f.name:SetText(item.link or item.name)
     local q=BS.GetQuote(item)
-    f.value:SetText("Expected materials: "..BS.Money(q and q.de).."\nVendor: "..BS.Money(current.vendor)..
+    f.value:SetText("Expected materials: "..BS.Money(q and q.de).."\nVendor: "..BS.Money(row.vendor)..
         "\nMaterial prices are estimates. The game checks Enchanting skill and item eligibility.")
-    f.warning:SetText((BS.IsKept(current) and "Override "..current.verdict.." for this item only. " or "")..
-        "This destroys the named item to produce enchanting materials.")
+    f.warning:SetText("This destroys the named item to produce enchanting materials.")
     f:Show();return true
 end
 
@@ -528,7 +535,7 @@ function BS.GetItemActions(row)
     -- Menu callbacks retain the named stack, not the recycled row button.
     local snap=BS.Copy(row)
     local kept=BS.char.ignored[snap.item.id] or BS.IsKept(snap)
-    local actionable=not snap.absent and not snap.split
+    local actionable=not snap.absent
     local allCopies=BS.AltBagExclusionScope(snap.item)=="item"
     local noun=snap.item.classID==1 and "bag" or "item"
     local localLabel=(allCopies and "Keep all copies of this " or "Keep this ")..noun.." here"
@@ -548,10 +555,10 @@ function BS.GetItemActions(row)
             run=function()BS.SetIgnored(snap,not kept)end},
         bank={label=snap.verdict=="Bank" and "Always keep all copies in bags" or "Mark as Bank",enabled=not snap.altMailExcluded,
             run=function()if snap.verdict=="Bank" then BS.SetIgnored(snap,true) else BS.SetBanked(snap) end end},
-        sell={label=snap.split and "Split before selling" or "Sell stack",enabled=actionable and BS.atVendor==true and (snap.vendor or 0)>0,
-            run=function()BS.RequestAction(snap,true,nil,true)end},
-        drop={label=snap.split and "Split before dropping" or kept and "Drop stack (override Keep...)" or "Drop stack",enabled=actionable,
-            run=function()BS.RequestAction(snap,false,nil,true)end},
+        sell={label="Sell stack",enabled=actionable and BS.atVendor==true and (snap.vendor or 0)>0,
+            run=function()BS.RequestAction(snap,true)end},
+        drop={label="Drop stack",enabled=actionable,
+            run=function()BS.RequestAction(snap,false)end},
         disenchant={label="Disenchant item...",visible=BS.KnowsDisenchant(),
             enabled=actionable and BS.CanDisenchant(snap.item,snap.facts),run=function()BS.ShowDisenchant(snap)end},
         search={label="Search AH",enabled=not snap.absent and BS.atAH==true and api and api.MultiSearchExact~=nil,
@@ -660,7 +667,7 @@ function BS.UpdateReview()
         "Allow alt mail restores the previous mailing advice." or "Release and bank choices apply to all copies on this character.")) or (BS.filter=="Manual" and
         "K* = Always keep on this character.\nRight-click to use automatic advice again.") or (BS.filter=="Send to alt" and
         "Right-click an item to keep it here or allow it to be mailed again.") or (BS.filter=="Quest leftovers" and
-        "X = obsolete quest item; normal selling / Make room advice applies.\nReview others in Details; normal item protections still apply.") or
+        "X = obsolete quest item; normal selling / Make room advice applies.\nReview others in Details. Shift-left drops the selected stack.") or
         "Ctrl-left: sell · Ctrl-Shift-left: sell now · Shift-left: drop\nRight-click: item actions and keep choices")
 end
 local function Place(region,x,y,width)
@@ -826,7 +833,7 @@ local function MakeReview()
         b.badge.label:SetAllPoints();b.badge.label:SetJustifyH("CENTER")
         b:SetScript("OnClick",function(self,button)
             if not self.row then return end
-            if BS.filter~="Triage keeps" and BS.QuickItemClick(self.row,button) then return end
+            if BS.QuickItemClick(self.row,button) then return end
             BS.notice=nil
             BS.absentSelected=self.row.absent and self.row.item.id or nil
             BS.selected=not self.row.absent and BS.Copy(self.row.item) or nil
@@ -855,11 +862,10 @@ local checkOptions = {
     {"lootHelper", "Attach helper to loot frame when bags are full"},
     {"bagMarks", "Show Bag Steward action badges in Baganator"},
     {"daylightBagMarks", "Show Bag Steward action badges in Daylight bags"},
-    {"confirmDrop", "Confirm routine stack drops"},
+    {"showBagAdvice", "Show advice on bag tooltips"},
+    {"confirmDrop", "Confirm stack drops"},
     {"confirmSell", "Confirm selling a stack"},
     {"minimapButton", "Show minimap button (LibDBIcon)"},
-    {"ignoreQuest", "Auto-keep quest items"},
-    {"ignoreTools", "Protect profession tools from suggestions"},
 }
 local numberOptions = {
     {"minGain", "Minimum extra return (copper)", 1, 0, 1000000},
@@ -874,6 +880,49 @@ local numberOptions = {
     {"depositFloor", "Fallback deposit floor (copper)", 1, 0, 100000},
     {"maxAge", "Fresh Auctionator price age (days)", 1, 0, 21},
 }
+local function makeRulePanel()
+    local api=DaylightUI and DaylightUI.API
+    local rows=math.ceil(#BS.keepRules/2)
+    local height=130+rows*48
+    local f=Window("BagStewardKeepRules","Bag Steward — Keep rules",860,height)
+    f:SetPoint("CENTER")
+    f:SetScale(math.min(1,(UIParent:GetWidth()-24)/860,(UIParent:GetHeight()-24)/height))
+    Text(f,"GameFontHighlightSmall",20,-48,820,
+        "Practical rescans your bags when a rule changes. Manual keeps stay until you remove them.")
+    f.checks={}
+    local function refresh()
+        for key,control in pairs(f.checks) do
+            local enabled=BS.KeepEnabled(key)
+            if control.SetOn then control.SetOn(enabled) else control:SetChecked(enabled) end
+        end
+    end
+    for index,spec in ipairs(BS.keepRules) do
+        local key=spec[1]
+        local x=16+math.floor((index-1)/rows)*418
+        local y=-78-((index-1)%rows)*48
+        local c=api and api.Switch and api.Switch(f)
+        local native=c~=nil
+        if not c then c=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate") end
+        c:SetPoint("TOPLEFT",x,y+(native and 0 or 6))
+        Text(f,"GameFontNormal",x+48,y,360,spec[2])
+        Text(f,"GameFontHighlightSmall",x+48,y-18,363,spec[3])
+        c:SetScript("OnClick",function()
+            BS.db[key]=not BS.KeepEnabled(key)
+            refresh()
+            BS.Scan()
+        end)
+        f.checks[key]=c
+    end
+    f.reset=Button(f,"Reset Keep rules",168,18,42-height,function()
+        for _,spec in ipairs(BS.keepRules) do BS.db[spec[1]]=BS.defaults[spec[1]] end
+        refresh()
+        BS.Scan()
+    end)
+    Button(f,"Done",104,735,42-height,function() f:Hide() end)
+    f:HookScript("OnShow",refresh)
+    return f
+end
+
 local function MakeOptions()
     local f = Window("BagStewardOptions", "Bag Steward — settings", 910, 655)
     local api=DaylightUI and DaylightUI.API
@@ -899,13 +948,17 @@ local function MakeOptions()
         end)
         f.checks[key] = c
     end
+    f.keepRules=Button(f,"Keep rules",172,21,-345,function()
+        if not BS.rulePanel then BS.rulePanel=makeRulePanel() end
+        BS.rulePanel:Show()
+    end)
     Text(f,"GameFontNormal",21,-385,355,"One evaluator for bag letters and loot guidance")
     f.evaluator=picker(f,355,{"practical","itemtree","legacy"},function(id)
         return (BS.providers[id] or {}).label or "Evaluator unavailable"
     end,BS.ConfiguredEvaluator,function(id) BS.SelectEvaluator(id);f.evaluator.refreshChoice() end)
     f.evaluator:SetPoint("TOPLEFT",21,-407)
     Text(f,"GameFontHighlight",21,-448,355,
-        "Practical uses ItemTree when enabled. Without it, Bag Steward appraises by price and cannot judge gear upgrades. Your choice stays saved.\n\nEnable Ctrl+D above, or bind Make room in Key Bindings. Drop uses the displayed stack. Kept-item overrides always confirm. Keep marks every copy on this character.\n\nReview all bags for kept items and more choices.")
+        "Practical checks your bags and prices first. ItemTree adds context about upgrades, recipes and other uses.\n\nEnable Ctrl+D above, or bind Make room in Key Bindings. Drop uses the displayed stack. Keep changes the drop order. You can still drop any stack.\n\nReview all bags for kept items and more choices.")
     f.description = Text(f, "GameFontDisableSmall", 466, -603, 412,
         "Press Enter or click away to save. Market returns may vary.")
     for n, spec in ipairs(numberOptions) do
@@ -937,6 +990,7 @@ local function MakeOptions()
         for key, data in pairs(f.edits) do data.edit:SetText(tostring(BS.db[key]*data.scale)) end
     end)
     f:SetScript("OnHide", function()
+        if BS.rulePanel then BS.rulePanel:Hide() end
         for _, data in pairs(f.edits) do data.edit:ClearFocus() end
     end)
     Button(f, "Bank Plan", 136, 178, -609, function() BS.OpenBankPlan() end)
@@ -954,6 +1008,7 @@ local function MakeOptions()
     Button(panel, "Open Bag Steward settings", 230, 16, -190, function() BS.OpenOptions() end)
     Button(panel, "Bank Plan", 140, 16, -225, function() BS.OpenBankPlan() end)
     if BS.ShowProfiles then Button(panel,"Profiles",120,262,-190,BS.ShowProfiles) end
+    if BS.ShowWhatsNew then Button(panel,"What's New",120,168,-225,BS.ShowWhatsNew) end
     if Settings and Settings.RegisterCanvasLayoutCategory then
         local category = Settings.RegisterCanvasLayoutCategory(panel, "Bag Steward")
         Settings.RegisterAddOnCategory(category); BS.settingsCategory = category

@@ -65,16 +65,13 @@ return function(BS,check)
     BS.char.banked[one.id]=nil
     local bridge={IsKeep=function()return false end}
     DaylightUI={GetModule=function()return {ns={ItemTree=bridge}} end}
-    BS.originalItemTreeIsKeep=nil; BS.ConnectEvaluator()
-    check(bridge.IsKeep({itemId=one.id}) and not bridge.IsKeep({itemId=three.id}),"Daylight vendor honors the recorded reserve")
-    DaylightUI=nil;BS.originalItemTreeIsKeep=nil
+    BS.ConnectEvaluator()
+    check(not bridge.IsKeep({itemId=one.id}) and not bridge.IsKeep({itemId=three.id}),"alt recommendations leave Daylight alone")
+    DaylightUI=nil
     local target={id=three.id,link=three.link,bag=0,slot=3,count=1,guid=three.guid}
     slots[3]={guid="Alt3",slot=2,at=100,name="Third Kal",level=25,size=6}
     BS.atVendor=true
-    local valid,why=BS.ValidateTarget(target,true)
-    check(not valid and why:find("Third Kal",1,true),"pending vendor action sees a newly learned recipient slot")
-    valid,why=BS.ValidateTarget(target,false)
-    check(not valid and why:find("+2 slots",1,true),"pending drop also rebuilds the reservation")
+    check(BS.ValidateTarget(target,true) and BS.ValidateTarget(target,false),"a new alt upgrade does not cancel a vendor or drop action")
     slots[3]=nil
     check(BS.ValidateTarget(target,true)~=nil,"upgraded recipients release unnecessary copies")
     local duplicate=BS.Copy(one)

@@ -58,9 +58,8 @@ return function(BS,t)
     BS.db.evaluator="itemtree";BS.Scan();check(row().letter=="V","raw ItemTree evaluator remains unchanged")
     BS.db.evaluator="practical";r=reset()
     local bridge={IsKeep=function()return false end}
-    BS.originalItemTreeIsKeep=nil
     DaylightUI={GetModule=function()return {ns={ItemTree=bridge}}end};BS.ConnectEvaluator()
-    check(bridge.IsKeep({itemId=7})==true,"Daylight automatic seller reserves D items")
+    check(not bridge.IsKeep({itemId=7}),"DE recommendations leave Daylight alone")
     DaylightUI=nil
 
     local before=t.counts()
@@ -98,7 +97,6 @@ return function(BS,t)
         {"locked item",function()t.items[1].isLocked=true end},
         {"occupied cursor",function()t.setCursor({id=1,link="item:1"})end},
         {"another spell targeting",function()targeting=true end},
-        {"new Keep after opening",function()BS.char.ignored[7]="New keep"end},
         {"spell no longer known",function()known=false end},
         {"another pending item action",function()BS.pendingDisposal={action="Other"}end},
     }
@@ -109,9 +107,9 @@ return function(BS,t)
         b.scripts.PostClick(b)
     end
     BS.char.ignored[7]="Manual Keep";prepare()
-    check(f.warning.text:find("Override Keep",1,true) and f.override.allowKeep,"named kept-item action explains its explicit override")
+    check(not f.warning.text:find("Override",1,true),"same spell action regardless of Keep")
     b.scripts.PreClick(b,"LeftButton")
-    check(b:GetAttribute("spell1")==13262 and BS.char.ignored[7],"explicit Keep override targets only this item without removing Keep flag")
+    check(b:GetAttribute("spell1")==13262 and BS.char.ignored[7],"disenchant targets only this item without removing Keep flag")
     b.scripts.PostClick(b);BS.pendingDisposal=nil;BS.char.ignored[7]=nil
     prepare();b.scripts.PreClick(b,"LeftButton");b.scripts.PostClick(b)
     entry=BS.pendingDisposal;event("UNIT_SPELLCAST_START","player","failed",13262)

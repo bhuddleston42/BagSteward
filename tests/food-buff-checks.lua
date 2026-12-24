@@ -52,14 +52,16 @@ check(judge(buff,context({buff,plain})).letter=="B","manual bank choice remains 
 BS.char.banked[5479]=nil
 ctx=context({buff,plain});BS.initialized=true;BS.context=ctx;BS.rows={judge(buff,ctx),judge(plain,ctx)};BS.bySlot={["0:5479"]=BS.rows[1],["0:1100"]=BS.rows[2]}
 check(BS.BadgeLetter(facts[5479],{itemID=5479,hyperlink=buff.link,stackCount=4},0,5479)=="K","badge displays the same food-buff reserve")
-check(#BS.Rank(BS.rows,true)==0,"automatic disposal excludes both food reserves")
+local fallback=BS.Rank(BS.rows,true)
+check(#fallback==1 and fallback[1].lastResort and BS.IsKept(fallback[1]),"one Keep is offered only as a last resort")
+check(not BS.rows[1].lastResort and not BS.rows[2].lastResort,"ranking never changes either reserve")
 local seller={IsKeep=function()return false end}
 DaylightUI={GetModule=function()return {ns={ItemTree=seller}}end}
 function BS.QueueScan()end
 BS.ConnectEvaluator()
-check(seller.IsKeep({itemId=5479}),"Daylight's automatic seller respects the carried food-buff reserve")
+check(not seller.IsKeep({itemId=5479}),"food advice leaves the Daylight seller alone")
 BS.char.releasedKeeps[5479]=true
-check(not seller.IsKeep({itemId=5479}),"manual release still overrides Daylight seller protection")
+check(not seller.IsKeep({itemId=5479}),"manual release also leaves Daylight alone")
 BS.char.releasedKeeps[5479]=nil
 BS.initialized=false
 BS.FutureQuestReason=function()return "Useful later"end

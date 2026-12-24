@@ -76,7 +76,7 @@ facts[food.id].keep.never=true
 check(judge(food,context({food})).verdict=="Vendor","explicit ItemTree Never Keep is respected")
 facts[food.id].keep.never=nil
 facts[food.id].known=false
-check(judge(food,context({food})).verdict=="Review","unknown facts do not invent a reserve")
+check(judge(food,context({food})).verdict=="Vendor","unknown external facts do not mask the known vendor price")
 facts[food.id].known=true
 local incoming=BS.Copy(better);incoming.bag,incoming.slot,incoming.guid=nil,nil,nil;incoming.incoming=true
 check(judge(incoming,context({food})).verdict=="Keep","stronger incoming food has current supply value")
@@ -88,6 +88,42 @@ ctx=context({health,unknown})
 check(judge(health,ctx).verdict=="Keep" and judge(unknown,ctx).verdict=="Keep","unknown potion pool cannot displace known healing")
 local zero=item(115,"food",0,"weak")
 check(judge(zero,context({zero})).verdict=="Vendor","zero restore is not a restorative reserve")
+local heavy=item(2581,"bandage",144,nil,7,0)
+local linen=item(1251,"bandage",84,"weak",20,0)
+local wool=item(3530,"bandage",203,"skill",2,0)
+local spare=BS.Copy(heavy)
+spare.slot,spare.guid,spare.count=10,"another",2
+facts[2581].keep={tags={"use"},marked=true,consumable={kind="bandage",judged=true,keep=true,restore=144}}
+ctx=context({heavy,linen,wool,spare,health})
+check(judge(heavy,ctx).letter=="K" and judge(heavy,ctx).reason:find("bandage"),"best bandage gets one working stack")
+check(judge(spare,ctx).letter=="B" and judge(linen,ctx).letter~="K","surplus and lower tiers need no extra working slots")
+check(judge(wool,ctx).letter~="K" and judge(health,ctx).letter=="K","untrained bandage cannot displace usable supplies")
+local prior=ItemTreeAPI
+ItemTreeAPI=nil
+local rank=20
+C_SkillInfo={GetSkillLineInfoByID=function(id) assert(id==2942) return {rank=rank} end}
+ctx=context({heavy,wool,linen})
+check(judge(heavy,ctx).letter=="K" and judge(wool,ctx).letter~="K","native First Aid data works without ItemTree")
+local explanation=BS.ProviderDetail(judge(heavy,ctx))
+check(explanation:find("Best bandages",1,true) and explanation:find("144 health",1,true) and explanation:find("stack of 7",1,true),"explains healing and quantity without ItemTree")
+BS.db.keepBandages=false
+check(judge(heavy,context({heavy,linen})).letter~="K","disabled bandages free the stack")
+BS.db.keepBandages=true
+rank=50
+ctx=context({heavy,wool,linen})
+check(judge(heavy,ctx).letter~="K" and judge(wool,ctx).letter=="K","First Aid skill changes replace the working stack")
+check(BS.ProviderDetail(judge(heavy,ctx)):find("203 health",1,true),"explains which better bandage replaced the old reserve")
+local ordinary,kept=judge(heavy,ctx),judge(wool,ctx)
+ordinary.item.bagFamily,kept.item.bagFamily=256,0
+local needed={id=8888,quantity=1,capacity=0,stackSize=20,family=0}
+local oldBit=bit
+bit={band=function(a,b) assert(a==256 and b==0);return 0 end}
+local compatible=BS.Rank({ordinary,kept},true,needed)
+check(#compatible==1 and compatible[1].lastResort and compatible[1].item.id==3530,"an incompatible specialty slot cannot suppress the only compatible Keep")
+bit=oldBit
+ordinary.item.bagFamily,kept.item.bagFamily=nil,nil
+check(judge(heavy,{ignored={[2581]=true}}).ignored,"manual keep wins over current tier")
+ItemTreeAPI,C_SkillInfo=prior,nil
 BS.db.evaluator="itemtree"
 check(judge(food,context({food})).verdict=="Vendor","raw ItemTree evaluator remains unchanged")
 print("Passed "..checks.." carried-supply reserve checks.")

@@ -351,7 +351,7 @@ local function widget()
 end
 CreateFrame=function() return widget() end
 BS.BankWidgets={
-    Window=function(name) local w=widget(); windows[name]=w; return w end,
+    Window=function(name) local w=widget(); w.title=widget(); windows[name]=w; return w end,
     Text=function() local w=widget(); fonts[#fonts+1]=w; return w end,
     Button=function(parent,label,_,x,y,fn)
         local w=widget(); w.text=label; w.click=fn; buttons[label]=w; return w
@@ -419,4 +419,107 @@ win.mode.click()
 eq(P.plan,nil,"disable removes plan")
 win.mode.click()
 eq(P.Active(),true,"auto restores designated banker")
+win.scope.click()
+eq(win.title:GetText(),"Family bank plan","banker can inspect family demand")
+win.scope.click()
+eq(win.title:GetText(),"Bank Plan","banker can return to physical stacks")
+-- A sender opens their own bank with the designated banker's snapshot expired.
+UnitGUID=function() return player end
+UnitName=function() return "Traveler" end
+local shared=cfg.bankPlanTargets[banker]
+shared.bankAt=time()-10*86400
+bank.bank.at=shared.bankAt
+BS.ReadItem=function(b,s) if s==1 then return item(2770,8,b,s) end end
+C_Container.GetContainerNumSlots=function(b) return b==-1 and 3 or 0 end
+c.quests.items={{id=101,title="Ores",objectives={{type="item",itemID=2770,required=35}}}}
+sender();BS.OpenBankPlan()
+eq(P.Active(),false,"open bank leaves sender in Auto")
+eq(P.sender,nil,"expired stock cannot fund transfers")
+eq(win.title:GetText(),"Family bank plan","default to family on a sender")
+eq(win.familyStatus:GetText():find("Banker",1,true)~=nil,true,"bank owner visible")
+eq(win.familyStatus:GetText():find("10 days",1,true)~=nil,true,"stale age visible")
+eq(win.list[1].row.id,2770,"outstanding need appears first")
+eq(win.list[1].row.stock,20,"historical count excludes sender bank")
+eq(win.list[1].row.need,25,"credit carried items once")
+eq(win.list[1].row.short,nil,"do not infer current shortage from expired stock")
+eq(win.save:IsShown(),false,"cannot change remote minimums")
+win.list[1]:OnClick()
+eq(win.detail:GetText():find("Quest",1,true)~=nil,true,"show who needs it and why")
+eq(win.detail:GetText():find(c.name,1,true)~=nil,true,"name the requester")
+win.scope.click()
+c.quests.items={}
+eq(win.status:GetText():find("Personal bank",1,true)~=nil,true,"identify personal bank")
+eq(win.status:GetText():find("2 free now",1,true)~=nil,true,"measure open personal bank")
+eq(P.StatusText():find("Banker",1,true)~=nil,true,"name stale banker")
+eq(P.StatusText():find("10 days",1,true)~=nil,true,"explain bank age")
+eq(win.detail:GetText():find("Open the bank on Banker",1,true)~=nil,true,"explain shared refresh in the panel")
+BS.rows,BS.bySlot={},{}
+BS.Scan()
+eq(win.detail:GetText():find("10 days",1,true)~=nil,true,"bank status still available with empty bags")
+eq(P.Lookup(-1,1,2770,"item:2770",8).item.count,8,"badge uses current bank slot")
+eq(P.Lookup(-1,1,2770,"item:2770",20),nil,"ignore remote quantity")
+eq(cfg.bankPlanTargets[player],nil,"no sender portfolio recorded")
+eq(shared.stock[2770],20,"sender bank never overwrites banker inventory")
+eq(shared.bankAt,time()-10*86400,"sender visit does not refresh remote bank")
+eq(P.Settings().mode,"Auto","do not opt into banker duty")
+eq(#P.personal.freeable,1,"open bank has one sale candidate")
+P.Settings().floors[2770]=8
+BS.Scan()
+eq(#P.personal.freeable,0,"personal minimum applies")
+eq(shared.floors[2770],nil,"personal minimum stays local")
+P.Settings().floors[2770]=nil
+shared.bankAt=time()
+shared.floors[2770]=30
+orderByID[2770]=30
+sender();P.UpdateWindow()
+eq(P.Lookup(0,1,2770,"item:2770",10).letter,"B","fresh banker still receives sender stock")
+eq(P.Lookup(-1,1,2770,"item:2770",8).letter,"V","remote floor stays out of personal bank")
+eq(win.detail:GetText():find("refresh shared stock",1,true),nil,"fresh stock needs no refresh")
+win.scope.click()
+eq(win.list[1].row.need,30,"older mail API and floor overlap")
+eq(win.list[1].row.short,10,"share shortage excludes personal bank and proposed transfers")
+eq(win.list[1].row.stock,20,"sender plan never inflates actual shared stock")
+eq(win.list[1].row.carried,10,"show what this character is carrying")
+P.atBank=false
+BS.Scan()
+eq(win.title:GetText(),"Family bank plan","family view works away from bank")
+eq(win.scope:IsShown(),false,"no personal button away from bank")
+local originalStatus=MailStewardOrderAPI.MaterialStatus
+MailStewardOrderAPI.MaterialStatus=function()
+    return {bankGUID=banker,ordersBySupplier={[banker]={{fulfiller=true,requesterGUID=player,
+        requester="Traveler",remaining=36,itemID=2770}}},reserved={[banker]={[2770]=36}}}
+end
+bank.bank.items[1].link="|Hitem:2770|h[Copper Ore]|h"
+BS.rows,BS.bySlot={},{}
+BS.Scan()
+eq(win.list[1].row.need,36,"do not double count named orders and bank minimum")
+eq(win.list[1].row.short,16,"family info without carried items")
+eq(win.list[1].row.name,"Copper Ore","use saved item links with a cold cache")
+win.list[1]:OnClick()
+eq(win.detail:GetText():find("Mail order",1,true)~=nil,true,"order appears in the breakdown")
+for n=1,9 do shared.stock[90000+n]=n end
+BS.Scan()
+eq(win.pages:GetText(),"1 / 2","family report includes stocked items without a target")
+win.next.click()
+eq(win.pages:GetText(),"2 / 2","family pagination")
+win.list[1]:OnClick()
+eq(win.detail:GetText():find("No recorded demand",1,true)~=nil,true,"stock only is informational")
+win.prev.click()
+MailStewardOrderAPI.MaterialStatus=originalStatus
+local last=bank.bank
+bank.bank=nil;shared.bankAt=nil;shared.stock=nil
+BS.Scan()
+eq(win.list[1].row.stock,nil,"never visited does not mean empty")
+eq(win.list[1].row.short,nil,"no shortage without stock")
+bank.bank=last
+eq(P.Lookup(-1,1,2770,"item:2770",8),nil,"clear personal slots on close")
+eq(win.switch.enabled,false,"no free-slot planning against a closed personal bank")
+P.atBank=true
+MailStewardOrderAPI=nil
+AltSteward=nil
+BS.Scan()
+eq(P.personal.freeNow,2,"standalone open bank needs no roster or mail addon")
+eq(win.detail:GetText():find("Bank alt",1,true),nil,"do not claim a shared banker without a roster")
+P.SetMode("Off");BS.Scan()
+eq(P.personal,nil,"respect opt out")
 print("Passed "..tests.." bank planning checks.")

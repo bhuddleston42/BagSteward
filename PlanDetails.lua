@@ -18,7 +18,7 @@ function P.StatusText()
 end
 
 local function coverage(row)
-    local source=P.plan or P.sender
+    local source=row.bank and P.personal or P.plan or P.sender
     local item=row.item
     local pick=P.Lookup(item.bag,item.slot,item.id,item.link,item.count)
     local requests=source and source.requests and source.requests[item.id]
@@ -47,17 +47,24 @@ local function coverage(row)
 end
 
 function P.StackStatus(row)
+    if row.bank and P.personal then return "Personal bank · Open bank slots and this character's needs." end
     local pick=coverage(row)
     local status=P.StatusText()
     if not pick and (P.plan or P.sender) then return "Local appraisal for this stack. "..status end
     return status
 end
 
-local function demandLines(requests)
+local function demandLines(requests,brief)
     local lines={}
     for _,r in pairs(requests or {}) do
-        lines[#lines+1]=("%s · %s · needs %d, has %d, short %d"):format(
-            r.name or "Character",r.source or "Recorded demand",r.need,r.have,r.shortfall)
+        local name,source=r.name or "Character",r.source or "Recorded demand"
+        if brief then
+            local amount=r.shortfall>0 and ("short "..r.shortfall) or "covered"
+            lines[#lines+1]=name.." · "..amount.." · "..source
+        else
+            lines[#lines+1]=("%s · %s · needs %d, has %d, short %d"):format(
+                name,source,r.need,r.have,r.shortfall)
+        end
     end
     table.sort(lines)
     return lines
@@ -85,13 +92,13 @@ function P.AllocationText(row)
     return table.concat(parts," · ")
 end
 
--- The other tooltip providers describe possible uses. Show the exact
--- allocation behind the plus badge without evaluating or moving items.
-local function splitTooltip(tip,bag,slot)
+-- Read the last scan only. Never appraise items or invoke actions on hover.
+local function stackTooltip(tip,bag,slot)
+    if BS.db and BS.db.showBagAdvice==false then return end
     if not BS.initialized or not BS.bySlot or type(bag)~="number" or type(slot)~="number"
         or not C_Container or not C_Container.GetContainerItemInfo then return end
     local cached=BS.bySlot[bag..":"..slot]
-    if not cached or not cached.split then return end
+    if not cached then return end
     local info=C_Container.GetContainerItemInfo(bag,slot)
     if not info or not info.itemID then return end
     local guid=info.itemGUID
@@ -100,6 +107,11 @@ local function splitTooltip(tip,bag,slot)
     end
     local row=BS.Decision(bag,slot,info.itemID,info.hyperlink,info.stackCount or 1,guid)
     if not row then return end
+    if not row.split then
+        BS.AddStackAdvice(tip,row)
+        tip:Show()
+        return
+    end
     tip:AddLine("Bag Steward  "..BS.BadgeText(row).."  "..P.AllocationText(row),1,.82,0,true)
     local _,requests=coverage(row)
     local needs={}
@@ -115,7 +127,8 @@ local function splitTooltip(tip,bag,slot)
     tip:Show()
 end
 if GameTooltip and GameTooltip.SetBagItem and hooksecurefunc then
-    hooksecurefunc(GameTooltip,"SetBagItem",splitTooltip)
+    hooksecurefunc(GameTooltip,"SetBagItem",stackTooltip)
+    BS.bagTooltipHooked=true
 end
 
 local function competingUses(row)
@@ -134,12 +147,13 @@ local function competingUses(row)
     return lines
 end
 
-function P.DecisionText(row,showCompetition)
+function P.DecisionText(row,showCompetition,brief)
     local pick,requests=coverage(row)
-    local lines={P.StackStatus(row)}
+    local lines={}
+    if not brief then lines[1]=P.StackStatus(row) end
     local allocation=row.split and row or pick
     if allocation and allocation.split then lines[#lines+1]=P.AllocationText(allocation) end
-    for _,line in ipairs(demandLines(requests)) do lines[#lines+1]=line end
+    for _,line in ipairs(demandLines(requests,brief)) do lines[#lines+1]=line end
     if showCompetition then
         for _,line in ipairs(competingUses(row)) do lines[#lines+1]=line end
     end
@@ -147,11 +161,13 @@ function P.DecisionText(row,showCompetition)
         lines[#lines+1]="Additional free bank slots could cover more of this forecast."
     elseif row.professionReserve then
         lines[#lines+1]="Finishing or changing the project recalculates its reserve."
-    elseif pick and (pick.keep or 0)>0 and not pick.protected then
+    elseif not brief and pick and (pick.keep or 0)>0 and not pick.protected then
         lines[#lines+1]="The reserve is recalculated when demand, stock or your bank minimum changes."
     end
-    local p=P.provenance
-    if p and p.gaps and #p.gaps>0 then lines[#lines+1]="Incomplete records: "..table.concat(p.gaps,", ") end
+    local p=row.bank and P.personal or P.provenance
+    if brief and p and p.needsBankVisit then lines[#lines+1]=p.reason end
+    if not brief and p and p.gaps and #p.gaps>0 then lines[#lines+1]="Incomplete records: "..table.concat(p.gaps,", ") end
+    if brief and #lines==0 then return end
     return table.concat(lines,"\n")
 end
 
@@ -168,7 +184,8 @@ local function stacks()
         if resolved then result[#result+1]={row=resolved,pick=pick} end
     end
     for _,r in ipairs(BS.rows or {}) do append(r) end
-    for _,r in ipairs(P.plan and P.plan.rows or {}) do append(r) end
+    local plan=P.personal or P.plan
+    for _,r in ipairs(plan and plan.rows or {}) do append(r) end
     table.sort(result,function(a,b)
         local i,j=a.row.item,b.row.item
         if i.name~=j.name then return (i.name or "")<(j.name or "") end
@@ -223,7 +240,7 @@ function P.Audit()
             issues[#issues+1]=location(item).." · active project reserve marked for sale"
         end
     end
-    local plan=P.plan
+    local plan=P.personal or P.plan
     -- A later forecast can legitimately lose its slot. Check only commitments,
     -- and only with complete bank supply. Excess in another stack is fine.
     if plan and (plan.hasBank or plan.cached) then
@@ -305,6 +322,14 @@ function BS.ShowPlanReport(query)
     local entries,issues=P.Audit()
     local lines={}
     if query then
+        if query:match("^%s*$") then
+            local first=BS.DropContext()
+            if not first then
+                showText("Why this badge?", "No drop candidate. Try an exact name, item link, item ID or bag and slot.")
+                return
+            end
+            query=first.item.bag..":"..first.item.slot
+        end
         local bag,slot=query:match("^%s*(-?%d+)[%s:]+(%d+)%s*$")
         local id=tonumber(query) or tonumber(query:match("item:(%d+)"))
         local matches=0
@@ -314,15 +339,17 @@ function BS.ShowPlanReport(query)
             if (bag and tonumber(bag)==i.bag and tonumber(slot)==i.slot) or (id and id==i.id)
                 or (i.name and query:lower()==i.name:lower()) then
                 matches=matches+1
-                lines[#lines+1]=location(i).." · "..row.verdict
-                lines[#lines+1]=P.DecisionText(row,true)
-                lines[#lines+1]=row.reason or (entry.pick and P.Explain(entry.pick)) or ""
+                lines[#lines+1]="|cffffd100"..location(i).." · "..row.verdict.."|r"
+                lines[#lines+1]=BS.DetailText and BS.DetailText(row) or
+                    (P.DecisionText(row,true).."\n"..(row.reason or (entry.pick and P.Explain(entry.pick)) or ""))
+                lines[#lines+1]=""
             end
         end
         if matches==0 then lines[#lines+1]=P.StatusText(); lines[#lines+1]="No matching stack. Use an item link, exact name, item ID or bag and slot." end
         showText("Why this badge?",table.concat(lines,"\n"))
         return
     end
+    if P.personal then lines[#lines+1]="Personal bank and carried stacks" end
     lines[#lines+1]=P.StatusText()
     lines[#lines+1]=("%d stacks checked · %d allocation conflicts"):format(#entries,#issues)
     for _,problem in ipairs(issues) do lines[#lines+1]=problem end

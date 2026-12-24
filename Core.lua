@@ -114,10 +114,15 @@ function BS.ReadBlockedLoot(onlySlot)
     local getInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
     local getFamily = C_Item and C_Item.GetItemFamily or GetItemFamily
     local count = GetNumLootItems() or 0
+    local unsettled, hasItem = count == 0, false
     if onlySlot and onlySlot > count then return pending, waiting end
     for slot = onlySlot or 1, onlySlot or count do
-        if GetLootSlotType(slot) == lootType then
+        local kind = GetLootSlotType(slot)
+        if not kind or kind == 0 then unsettled = true end
+        if kind == lootType then
+            hasItem = true
             local icon, name, quantity, _, _, locked = GetLootSlotInfo(slot)
+            if locked then unsettled = true end
             local link = GetLootSlotLink(slot)
             local id = link and tonumber(link:match("item:(%d+)"))
             if not locked then
@@ -136,7 +141,7 @@ function BS.ReadBlockedLoot(onlySlot)
             end
         end
     end
-    if #pending == 0 then return pending, waiting end
+    if #pending == 0 then return pending, waiting, unsettled, hasItem end
 
     local bags = Bags()
     local keyring = Enum and Enum.BagIndex and Enum.BagIndex.Keyring
@@ -167,7 +172,7 @@ function BS.ReadBlockedLoot(onlySlot)
     for _, loot in ipairs(pending) do
         if loot.capacity < loot.quantity then blocked[#blocked + 1] = loot end
     end
-    return blocked, waiting
+    return blocked, waiting, unsettled, hasItem
 end
 
 function BS.ReadCarriedItems()
@@ -205,9 +210,60 @@ function BS.CanDisenchant(item,facts)
     return true
 end
 
--- Refresh the same physical decisions for normal scans and action validation.
--- Validation needs fresh facts, but repainting every open view inside a click
--- can rebuild the selection that the player is in the middle of confirming.
+-- Forever UI map IDs. Only your faction's capitals are auction towns throughout.
+local capitals = {
+    [1453]="Alliance", [1455]="Alliance", [1457]="Alliance",
+    [1454]="Horde", [1456]="Horde", [1458]="Horde",
+}
+-- Match the localized town within its zone. Also cover nearby auctioneers
+-- when a building has its own subzone or no town name is available.
+local markets = {
+    [1413]={area=380, x=.4995, y=.2945, radius=.012}, -- The Crossroads
+    [1434]={area=35, x=.2778, y=.7705, radius=.018}, -- Booty Bay
+    [1446]={area=976, x=.5196, y=.2965, radius=.014}, -- Gadgetzan
+    [1452]={area=2255, x=.6145, y=.3720, radius=.014}, -- Everlook
+    [2521]={x=.5791, y=.7712, radius=.04}, -- Zephras Isle, market only
+}
+
+local function nearMarket(map, market)
+    local name = market.area and C_Map.GetAreaInfo and C_Map.GetAreaInfo(market.area)
+    if name and name ~= "" and GetSubZoneText and GetSubZoneText() == name then return true end
+    local pos = C_Map.GetPlayerMapPosition and C_Map.GetPlayerMapPosition(map,"player")
+    if not pos then return false end
+    local x,y = pos:GetXY()
+    return x and y and (x-market.x)^2 + (y-market.y)^2 <= market.radius^2
+end
+
+local function auctionAccess()
+    if BS.atAH then return "open" end
+    if UnitOnTaxi and UnitOnTaxi("player") then return "field" end
+    local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    if capitals[map] and UnitFactionGroup and UnitFactionGroup("player") == capitals[map] then
+        return "town"
+    end
+    local market = markets[map]
+    if market then return nearMarket(map,market) and "town" or "field", true end
+    return "field"
+end
+
+-- Crossing a market radius need not fire a zone event. Only watch mixed
+-- maps, and only rescan bags if the recommendation tier actually changes.
+local marketTicker
+local function scanAuctionAccess()
+    local access, watch = auctionAccess()
+    if watch and not marketTicker and C_Timer and C_Timer.NewTicker then
+        marketTicker = C_Timer.NewTicker(2, function()
+            local current, mixed = auctionAccess()
+            if not mixed or (BS.context and BS.context.auctionAccess ~= current) then BS.QueueScan() end
+        end)
+    elseif not watch and marketTicker then
+        marketTicker:Cancel()
+        marketTicker = nil
+    end
+    return access
+end
+
+-- Scans compute advice for display. Item actions only need the physical stack.
 local function refreshDecisions()
     BS.RebuildQuestNeeds()
     local rows, bySlot, free, total = {}, {}, 0, 0
@@ -218,6 +274,7 @@ local function refreshDecisions()
     end
     local canDE = BS.KnowsDisenchant()
     local ctx = {pressure = total > 0 and 1-free/total or 0, level = UnitLevel("player"),
+        auctionAccess = scanAuctionAccess(),
         money = GetMoney(), ignored = BS.char.ignored, banked = BS.char.banked, releasedQuestKeeps = BS.char.releasedQuestKeeps,
         releasedKeeps = BS.char.releasedKeeps, canDE = canDE}
     local items = BS.ReadCarriedItems()
@@ -226,6 +283,8 @@ local function refreshDecisions()
         local row = BS.EvaluateUsingProvider(item, ctx, BS.db, item.supplyFacts)
         rows[#rows+1], bySlot[item.bag .. ":" .. item.slot] = row, row
     end
+    -- A newly freed general slot supersedes an earlier rejected pickup.
+    if BS.inventoryFull and BS.free and free > BS.free then BS.inventoryFull = false end
     BS.rows, BS.bySlot, BS.context, BS.free, BS.total = rows, bySlot, ctx, free, total
     if BS.BankPlanner then BS.BankPlanner.Refresh() end
     BS.ranked = BS.Rank(BS.rows, free == 0)
@@ -316,13 +375,12 @@ function BS.QuickItemClick(row,button)
     return false
 end
 
-function BS.ValidateTarget(target, selling, providerOverride, reviewOnly)
+function BS.ValidateTarget(target, selling)
     if not target then return nil, "No item selected." end
     if InCombatLockdown() then return nil, "Try again out of combat." end
     if CursorHasItem() or (GetCursorInfo and GetCursorInfo() ~= nil) then return nil, "Clear your cursor first." end
     if selling and not BS.atVendor then return nil, "A vendor must be open." end
-    -- Re-read both requirements and actual bag counts at the click/confirmation:
-    -- two previously spare stacks cannot both consume the same quest reserve.
+    -- A different recommendation never invalidates a click on the same stack.
     local item = BS.ReadItem(target.bag, target.slot)
     if not item or item.id ~= target.id or item.link ~= target.link or item.count ~= target.count or
         (target.guid and target.guid ~= item.guid) or
@@ -330,26 +388,10 @@ function BS.ValidateTarget(target, selling, providerOverride, reviewOnly)
         return nil, "That stack changed. Refresh and choose it again."
     end
     if item.locked then return nil, "That stack is locked; wait and try again." end
-    refreshDecisions()
-    local current,pick=BS.Decision(item.bag,item.slot,item.id,item.link,item.count,item.guid)
-    if not current then return nil, "That stack changed. Refresh and choose it again." end
-    if current.split then return nil, "Split this stack before selling or dropping its surplus." end
-    if pick and (pick.keep>0 or pick.letter=="?" or (selling and pick.letter=="A")) then
-        return nil, "Check Bank Plan for this stack. "..BS.BankPlanner.Explain(pick)
-    end
-    if target.obsoleteQuest and not current.obsoleteQuest then
-        return nil,"That item's obsolete-quest advice changed. Refresh and review it again."
-    end
-    if BS.IsKept(current) then
-        local reviewed=type(providerOverride)=="table" and providerOverride.allowKeep==true
-        if not (reviewed or (providerOverride==true and reviewOnly)) then
-            return nil,current.reason
-        end
-    end
     if selling and (not item.vendor or item.vendor == 0 or item.noValue) then
         return nil, "This stack has no vendor return."
     end
-    return item,nil,current
+    return item
 end
 
 local function LootDropStillHelps(item, requestedLoot)
@@ -360,8 +402,8 @@ local function LootDropStillHelps(item, requestedLoot)
         loot.stackSize == requestedLoot.stackSize and BS.LootDropHelps(item, loot)
 end
 
-function BS.ExecuteAction(target, selling, requestedLoot, providerOverride, lootAfterDrop)
-    local item, why = BS.ValidateTarget(target, selling, providerOverride)
+function BS.ExecuteAction(target, selling, requestedLoot, lootAfterDrop)
+    local item, why = BS.ValidateTarget(target, selling)
     if not item then BS.Print(why); return false end
     if requestedLoot and not LootDropStillHelps(item, requestedLoot) then
         BS.Print("The loot or bag space changed. Review it again before dropping a stack.")
@@ -389,12 +431,11 @@ function BS.ExecuteAction(target, selling, requestedLoot, providerOverride, loot
     return true
 end
 
--- Only the deliberate Make room shortcut bypasses its confirmation. It never
--- grants a Keep override, and one click can discard at most this exact stack.
+-- One click can discard at most the exact displayed stack.
 function BS.QuickDropShown(target, requestedLoot)
     if not target then BS.Print("No eligible stack selected."); return false end
     if BS.pendingDisposal then BS.Print("Wait for the current stack action to finish."); return false end
-    local ok = BS.ExecuteAction(BS.Copy(target), false, requestedLoot, nil, requestedLoot)
+    local ok = BS.ExecuteAction(BS.Copy(target), false, requestedLoot, requestedLoot)
     if ok then BS.RefreshGuidance() end
     return ok
 end
@@ -420,39 +461,51 @@ function BS.TryLootAfterDrop(entry)
     if not ok then BS.Print("Stack deleted; pick up the remaining loot normally.") end
 end
 
-function BS.RequestAction(row, selling, requestedLoot, overrideProviderKeep, lootAfterDrop)
+function BS.RequestAction(row, selling, requestedLoot, lootAfterDrop)
     if not row then BS.Print("No eligible stack selected."); return end
     local target = BS.Copy(row.item)
-    local item, why, current = BS.ValidateTarget(target, selling, overrideProviderKeep==true, true)
+    if not BS.db[selling and "confirmSell" or "confirmDrop"] then
+        return BS.ExecuteAction(target, selling, requestedLoot, lootAfterDrop)
+    end
+    local item, why = BS.ValidateTarget(target, selling)
     if not item then BS.Print(why); return end
     if requestedLoot and not LootDropStillHelps(item, requestedLoot) then
         BS.Print("That stack no longer makes room for the selected loot.")
         BS.UpdateLoot()
         return
     end
-    local override = {allowKeep=overrideProviderKeep==true}
-    if BS.IsKept(current) or BS.db[selling and "confirmSell" or "confirmDrop"] then
-        local key = selling and "BAGSTEWARD_SELL" or "BAGSTEWARD_DROP"
-        local detail = (item.link or item.name) .. " x" .. item.count ..
-            "\nVendor: " .. BS.Money(current.vendor) .. "   Stack value: " .. BS.Money(current.loss)
-        if BS.IsKept(current) then detail=detail.."\n\nOverride Keep for THIS STACK?\n"..current.reason end
-        if item.quest then detail = detail .. "\nQUEST ITEM: check its use." end
-        if item.bound then detail = detail .. "\nSoulbound item." end
-        if row.unknown then detail = detail .. "\nValue is uncertain." end
-        StaticPopup_Show(key, detail, nil, {target = target, selling = selling, loot = requestedLoot, providerOverride=override,
-            lootAfterDrop=lootAfterDrop and BS.Copy(lootAfterDrop)})
-    else
-        BS.ExecuteAction(target, selling, requestedLoot, override, lootAfterDrop)
-    end
+    local key = selling and "BAGSTEWARD_SELL" or "BAGSTEWARD_DROP"
+    local value = row.appraisal or row
+    local detail = (item.link or item.name) .. " x" .. item.count ..
+        "\nVendor: " .. BS.Money(row.vendor) .. "   Stack value: " .. (value.unknown and "?" or BS.Money(value.loss))
+    if item.quest then detail = detail .. "\nQuest item" end
+    if item.bound then detail = detail .. "\nSoulbound item" end
+    StaticPopup_Show(key, detail, nil, {target=target, selling=selling, loot=requestedLoot,
+        lootAfterDrop=lootAfterDrop and BS.Copy(lootAfterDrop)})
 end
 
 for _, action in ipairs({"DROP", "SELL"}) do
     StaticPopupDialogs["BAGSTEWARD_" .. action] = {
         text = (action == "SELL" and "Sell this whole stack?\n%s" or "Permanently destroy this whole stack?\n%s"),
         button1 = action == "SELL" and "Sell stack" or "Destroy stack", button2 = CANCEL,
-        OnAccept = function(_, data) if data then BS.ExecuteAction(data.target, data.selling, data.loot, data.providerOverride, data.lootAfterDrop) end end,
+        OnAccept = function(_, data) if data then BS.ExecuteAction(data.target, data.selling, data.loot, data.lootAfterDrop) end end,
         timeout = 0, whileDead = false, hideOnEscape = true, preferredIndex = 3,
     }
+end
+
+-- Quick loot can fail before LOOT_OPENED, or leave a window with only
+-- LOOT_READY. Keep the same visit (and any dismissal) across both events.
+local function beginLoot()
+    if BS.lootOpen then return end
+    BS.lootSession = (BS.lootSession or 0) + 1
+    BS.lootOpen, BS.inventoryFull, BS.guidanceDismissed = true, false, false
+    if BS.loot then BS.loot.target=nil; BS.loot.candidateChosen=nil end
+end
+
+local function bagsFull(code, text)
+    local message = text or code
+    return message and (message == ERR_INV_FULL or message == ERR_BAG_FULL
+        or message == ERR_LOOT_NO_SPACE or (code and code == LE_GAME_ERR_INV_FULL))
 end
 
 local events = CreateFrame("Frame")
@@ -472,6 +525,9 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
         BS.CreateUI(); BS.RegisterIntegrations(); BS.WatchQuestGuide(); BS.ConnectEvaluator(); BS.Scan()
         if BS.SetupGuidance then BS.SetupGuidance() end
         BS.Print("Ready. /bstew opens review; /bstew options opens settings. Advice only until you click an action.")
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        BS.atAH = false
+        BS.QueueScan()
     elseif event == "MERCHANT_SHOW" then
         BS.atVendor = true; BS.Scan()
         if BS.db.autoVendor then BS.OpenReview("vendor", true) end
@@ -482,16 +538,24 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
         if BS.db.autoAH then BS.OpenReview("ah", true) end
     elseif event == "AUCTION_HOUSE_CLOSED" then
         BS.atAH = false; BS.CloseContext("ah"); BS.QueueScan()
-    elseif event == "LOOT_OPENED" then
-        BS.lootSession = (BS.lootSession or 0) + 1
-        BS.lootOpen, BS.inventoryFull = true, false; BS.QueueScan()
+    elseif event == "LOOT_READY" or event == "LOOT_OPENED" then
+        beginLoot()
+        BS.QueueScan()
     elseif event == "LOOT_CLOSED" then
         BS.lootSession = (BS.lootSession or 0) + 1
-        BS.lootOpen, BS.inventoryFull = false, false; BS.UpdateLoot()
-    elseif event == "LOOT_SLOT_CLEARED" then
+        BS.lootOpen, BS.inventoryFull, BS.lootRecheck = false, false, nil
+        BS.guidanceManual, BS.guidanceDismissed = false, false
+        BS.UpdateLoot()
+    elseif event == "LOOT_SLOT_CLEARED" or event == "LOOT_SLOT_CHANGED" then
+        if event == "LOOT_SLOT_CLEARED" then BS.inventoryFull = false end
         if BS.lootOpen then BS.QueueScan() end
     elseif event == "UI_ERROR_MESSAGE" then
-        if arg2 == ERR_INV_FULL then BS.inventoryFull = true; BS.QueueScan() end
+        if bagsFull(arg1,arg2) and (BS.lootOpen or (GetNumLootItems() or 0)>0) then
+            beginLoot()
+            BS.inventoryFull = true
+            BS.lootRecheck = nil -- a new rejection can outlast the first unlock checks
+            BS.QueueScan()
+        end
     elseif event:match("^UNIT_SPELLCAST_") then
         local entry=BS.pendingDisposal
         if arg1=="player" and arg3==13262 and entry and entry.action=="Disenchanted" then
@@ -513,6 +577,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
     end
 end)
 for _, event in ipairs({"ADDON_LOADED", "PLAYER_LOGIN", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED",
+    "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA", "PLAYER_CONTROL_LOST", "PLAYER_CONTROL_GAINED",
     "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT", "PLAYER_REGEN_ENABLED",
     "PLAYER_MONEY", "PLAYER_LEVEL_UP", "SPELLS_CHANGED", "QUEST_LOG_UPDATE",
     "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN",
@@ -521,7 +586,7 @@ for _, event in ipairs({"ADDON_LOADED", "PLAYER_LOGIN", "BAG_UPDATE_DELAYED", "P
     "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "LOOT_OPENED", "LOOT_CLOSED", "LOOT_SLOT_CLEARED", "UI_ERROR_MESSAGE"}) do
     events:RegisterEvent(event)
 end
-for _,event in ipairs({"TRADE_SKILL_LIST_UPDATE","NEW_RECIPE_LEARNED","SKILL_LINES_CHANGED","CALENDAR_UPDATE_EVENT_LIST",
+for _,event in ipairs({"LOOT_READY","LOOT_SLOT_CHANGED","TRADE_SKILL_LIST_UPDATE","NEW_RECIPE_LEARNED","SKILL_LINES_CHANGED","CALENDAR_UPDATE_EVENT_LIST",
     "UNIT_PET","PET_UI_UPDATE","UNIT_LEVEL","PLAYER_ENTERING_WORLD"}) do
     pcall(events.RegisterEvent,events,event)
 end

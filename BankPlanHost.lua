@@ -325,45 +325,159 @@ local function creditDeposited(stock,floors,firm,orders)
     end
 end
 
-local function planSender()
-    local trace=P.provenance
-    if not (AltSteward and AltSteward.db) then trace.reason="Alt Steward roster unavailable."; return end
-    local candidates,names={},{}
-    local localStock={}
-    for _,row in ipairs(BS.rows) do
-        local i=row.item
-        names[i.name:lower()]=i.id
-        local s=stockRow(i,false,row)
-        local preview=P.PrepareStock(s,BS.db,BS.context)
-        localStock[i.id]=(localStock[i.id] or 0)+preview.localKeep
-        if i.bound==false and not i.locked and i.loaded and not preview.userReleased then
-            candidates[#candidates+1]=s
-        end
-    end
-    if #candidates==0 then trace.reason="No eligible carried stacks for bank planning."; return end
-
-    local banker,status=bankerStatus()
-    if not banker then trace.reason="No bank character selected."; return end
-    local roster,bank=rosterFor(banker)
-    trace.banker,trace.rosterSize=bank and bank.name or banker,#roster
-    if not bank then trace.reason="Bank character missing from the eligible roster."; return end
-    local now=time()
+local function sharedStock(banker,bank)
     local cfg=BS.db.bankPlanTargets and BS.db.bankPlanTargets[banker] or {}
     local observed=bank.bank and bank.bank.at or 0
-    local known={}
+    local known,bagsIncluded={},false
     if cfg.stock and (cfg.bankAt or 0)>=observed-5 then
-        known=cfg.stock
+        known,bagsIncluded=cfg.stock,true
         -- A newer Alt Steward bank read invalidates the earlier bag/bank pairing.
         observed=cfg.bankAt or 0
     elseif bank.bank then
         for _,i in ipairs(bank.bank.items or {}) do known[i.id]=(known[i.id] or 0)+(i.count or 1) end
         -- Two reads several hours apart can contain the same physical stack.
         if bank.bags and math.abs((bank.bags.at or 0)-observed)<=60 then
+            bagsIncluded=true
             for _,i in ipairs(bank.bags.items or {}) do known[i.id]=(known[i.id] or 0)+(i.count or 1) end
         end
     end
+    return cfg,known,observed,bagsIncluded
+end
+
+local requestedNames={}
+local function itemName(id,labels)
+    local name=labels[id] or (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id))
+    if name then return name end
+    -- Core refreshes the view on item data events. Request each miss once.
+    if not requestedNames[id] and C_Item and C_Item.RequestLoadItemDataByID then
+        requestedNames[id]=true
+        C_Item.RequestLoadItemDataByID(id)
+    end
+    return "Item #"..id
+end
+
+-- Build only while the window is open. This is a report by item, never an
+-- allocation to physical slots or a source of automatic mail instructions.
+function P.FamilyPlan()
+    if P.family~=nil then return P.family end
+    P.family=false
+    if P.Settings().mode=="Off" then return end
+    local guid,status=bankerStatus()
+    if not guid then return end
+    local roster,bank=rosterFor(guid)
+    if not (bank and bank.name) then return end
+    local cfg,known,at,bagsIncluded=sharedStock(guid,bank)
+    local now=time()
+    local fresh=at>0 and now-at<=7*86400
+    local labels,names,carried={},{},{}
+    local function remember(i)
+        if not i.id then return end
+        local name=i.link and i.link:match("|h%[(.-)%]|h") or i.name
+        if name and name~=("Item "..i.id) then labels[i.id]=name; names[name:lower()]=i.id end
+    end
+    local function catalog(snapshot)
+        for _,i in ipairs(snapshot and snapshot.items or {}) do remember(i) end
+    end
+    for _,s in ipairs(cfg.portfolio or {}) do remember(s.item) end
+    catalog(bank.bank)
+    catalog(bank.bags)
+    for _,c in ipairs(roster) do catalog(c.bags); catalog(c.bank) end
+    for _,r in ipairs(BS.rows) do
+        local i=r.item
+        remember(i)
+        carried[i.id]=(carried[i.id] or 0)+i.count
+    end
+    local orders=status.ordersBySupplier and status.ordersBySupplier[guid]
+    local totals=status.reserved and status.reserved[guid] or {}
+    local needs,notes,gaps,_,_,steps,_,_,_,requests=P.Demand(roster,orders,names,now,
+        fresh and known or {},trainingPrices())
+    local rows,seen,members={},{},{}
+    for _,c in ipairs(roster) do members[#members+1]=c.name end
+    table.sort(members)
+    local function add(id)
+        if seen[id] then return end
+        seen[id]=true
+        local floor=(cfg.floors or {})[id] or 0
+        local target=math.max(needs[id] or 0,floor,totals[id] or 0)
+        local stock=at>0 and (known[id] or 0) or nil
+        if target==0 and (stock or 0)==0 then return end
+        rows[#rows+1]={id=id,name=itemName(id,labels),need=target,stock=stock,
+            short=fresh and math.max(0,target-stock) or nil,carried=carried[id] or 0,
+            floor=floor,orders=totals[id] or 0,
+            requests=requests[id],notes=notes[id]}
+    end
+    for _,values in ipairs({needs,cfg.floors or {},totals,known}) do
+        for id in pairs(values) do add(id) end
+    end
+    table.sort(rows,function(a,b)
+        if (a.need>0)~=(b.need>0) then return a.need>0 end
+        if ((a.short or 0)>0)~=((b.short or 0)>0) then return (a.short or 0)>0 end
+        if a.name~=b.name then return a.name<b.name end
+        return a.id<b.id
+    end)
+    P.family={rows=rows,banker=bank.name,at=at,fresh=fresh,members=members,gaps=gaps,steps=steps,bagsIncluded=bagsIncluded,
+        live=guid==UnitGUID("player") and P.plan and P.plan.hasBank}
+    return P.family
+end
+
+-- ItemTree can name a profession without reserving a single unit for a
+-- recipe. Only defer that broad hint when another character has a shortage.
+-- Never change the claims held by the original bag scan.
+local function deferTradeHint(s)
+    local base=s.base
+    local facts=base and base.facts
+    local keep=facts and facts.keep
+    if not (base and base.provider=="practical" and s.item.classID==7 and keep and type(keep.why)=="table"
+        and keep.why.kind=="trade") then return end
+    local parts=keep.upToParts or {}
+    if keep.always or keep.crate or (tonumber(keep.need) or 0)>0
+        or (tonumber(parts.route) or 0)>0 or (tonumber(parts.stock) or 0)>0
+        or (tonumber(parts.crates) or 0)>0 or (keep.stock and (tonumber(keep.stock.cap) or 0)>0)
+        or (facts.route and facts.route.needed) then return end
+    local claims={}
+    for _,claim in ipairs(s.claims) do
+        if claim.kind~="providerKeep" or claim.rule~="keepTraining" then
+            claims[#claims+1]=claim
+        end
+    end
+    if #claims==#s.claims then return end
+    s.claims,s.preview=claims,nil
+    P.PrepareStock(s,BS.db,BS.context)
+end
+
+local function planSender()
+    local trace=P.provenance
+    if not (AltSteward and AltSteward.db) then trace.reason="Alt Steward roster unavailable."; return end
+    local candidates,names={},{}
+    local localStock,carried={},{}
+    for _,row in ipairs(BS.rows) do
+        local i=row.item
+        names[i.name:lower()]=i.id
+        local s=stockRow(i,false,row)
+        local preview=P.PrepareStock(s,BS.db,BS.context)
+        carried[#carried+1]=s
+        if i.bound==false and not i.locked and i.loaded and not preview.userReleased then
+            candidates[#candidates+1]=s
+        end
+    end
+    local emptyReason="No eligible carried stacks for bank planning."
+    if #candidates==0 and not P.atBank then trace.reason=emptyReason; return end
+
+    local banker,status=bankerStatus()
+    if not banker then trace.reason="No bank character selected."; return end
+    local roster,bank=rosterFor(banker)
+    trace.banker,trace.rosterSize=bank and (bank.name or banker),#roster
+    if not bank then trace.reason="Bank character missing from the eligible roster."; return end
+    local now=time()
+    local cfg,known,observed=sharedStock(banker,bank)
     trace.bankAt=observed>0 and observed or nil
-    if now-observed>7*86400 then trace.reason="A current bank inventory is unavailable."; return end
+    if observed<=0 or now-observed>7*86400 then
+        trace.needsBankVisit=true
+        trace.reason=observed>0 and ("%s's bank was last seen %d days ago."):format(trace.banker,math.floor((now-observed)/86400))
+            or ("No bank visit recorded for %s."):format(trace.banker)
+        return
+    end
+    if #candidates==0 then trace.reason=emptyReason; return end
     local detailed=status.ordersBySupplier and status.ordersBySupplier[banker]
     local needs,notes,gaps,uncertain,credits,_,firm,horizons,learners,requests=P.Demand(roster,detailed,names,now,known,trainingPrices())
     reconcileDeliveries(roster,requests,now)
@@ -381,8 +495,26 @@ local function planSender()
             firm[id]=math.max(firm[id] or 0,n)
         end
     end
+    local player=UnitGUID("player")
+    local shortages={}
+    for id,group in pairs(requests or {}) do
+        local short=0
+        for guid,request in pairs(group) do
+            if guid~=player then short=short+(request.shortfall or 0) end
+        end
+        if short>(known[id] or 0) then shortages[id]=short-(known[id] or 0) end
+    end
+    for _,s in ipairs(candidates) do
+        if shortages[s.item.id] then deferTradeHint(s) end
+    end
+    -- Include locked and bound stacks in local credit, even though they
+    -- cannot be mailed. Count concrete reserves only once.
+    for _,s in ipairs(carried) do
+        local id=s.item.id
+        localStock[id]=(localStock[id] or 0)+s.preview.localKeep
+    end
     local availableCredit={}
-    for id,n in pairs(credits[UnitGUID("player")] or {}) do
+    for id,n in pairs(credits[player] or {}) do
         availableCredit[id]=math.max(0,n-(localStock[id] or 0))
     end
     local included={}
@@ -412,6 +544,13 @@ local function planSender()
     for _,r in ipairs(plan.rows) do
         local key=r.item.bag..":"..r.item.slot
         if included[key] then
+            local first=r.allocations[1] and r.allocations[1].claim
+            local short=shortages[r.item.id]
+            if short and first and first.kind=="bankAward" and not r.split then
+                r.reason=("Send %d to %s. After bank stock, the family is short an estimated %d."):format(
+                    r.bankUnits,trace.banker,short)
+                first.reason=r.reason
+            end
             P.sender.rows[#P.sender.rows+1]=r
             P.sender.bySlot[key]=r
         end
@@ -419,14 +558,7 @@ local function planSender()
     publish(P.sender)
 end
 
-function P.Refresh()
-    P.provenance={path="none",mode=P.Settings().mode,computedAt=time(),gaps={},reason="Bank planning disabled on this character."}
-    P.plan=nil
-    P.sender=nil
-    if not P.Active() then
-        if P.Settings().mode~="Off" then planSender() end
-        return
-    end
+local function scanStock(includeBags)
     local stacks,names={},{}
     local function append(item,bank,row,special)
         if not item then return end
@@ -435,7 +567,9 @@ function P.Refresh()
         s.special=special
         stacks[#stacks+1]=s
     end
-    for _,row in ipairs(BS.rows) do append(row.item,false,row) end
+    if includeBags then
+        for _,row in ipairs(BS.rows) do append(row.item,false,row) end
+    end
     local slots,bankSeen=0,false
     for _,bag in ipairs(bankContainers()) do
         local n=C_Container.GetContainerNumSlots(bag) or 0
@@ -447,6 +581,51 @@ function P.Refresh()
         if family==0 then slots=slots+n end
         for slot=1,n do append(BS.ReadItem(bag,slot),true,nil,family~=0) end
     end
+    return stacks,names,slots,bankSeen
+end
+
+-- A visit to a personal bank supplies physical slots, not a new faction
+-- banker. Keep the sender's carried decisions and the shared portfolio intact.
+local function planPersonal()
+    local stacks,names,slots,seen=scanStock(false)
+    if not seen then return end
+    local roster,stock,prices={},{},trainingPrices()
+    local guid=UnitGUID("player")
+    local characters=rosterFor(nil)
+    for _,c in ipairs(characters) do
+        if c.guid==guid then
+            -- Live bags already count toward personal needs. The open bank
+            -- is the supply being allocated, so don't also credit a snapshot.
+            c.bank=nil
+            roster[1]=c
+            break
+        end
+    end
+    for _,s in ipairs(stacks) do
+        local i=s.item
+        stock[i.id]=(stock[i.id] or 0)+i.count
+        local price=P.Replacement(s.quote,BS.db)
+        if price then prices[i.id]=price end
+    end
+    local needs,reasons,gaps,uncertain,_,steps,firm,horizons,_,requests=P.Demand(roster,{},names,time(),stock,prices)
+    local cfg=P.Settings()
+    local plan=P.Build(stacks,needs,reasons,gaps,uncertain,cfg.floors,BS.db,P.acceptGaps,firm,horizons,
+        {capacity=slots,goal=cfg.slots or 5},BS.context,{requests=requests})
+    plan.hasBank,plan.requests,plan.firm,plan.floors=true,requests,firm,cfg.floors
+    plan.steps=steps
+    P.personal=plan
+end
+
+function P.Refresh()
+    P.provenance={path="none",mode=P.Settings().mode,computedAt=time(),gaps={},reason="Bank planning disabled on this character."}
+    P.plan,P.sender,P.personal,P.family=nil,nil,nil,nil
+    if not P.Active() then
+        if P.Settings().mode=="Off" then return end
+        planSender()
+        if P.atBank then planPersonal() end
+        return
+    end
+    local stacks,names,slots,bankSeen=scanStock(true)
     local api=MailStewardOrderAPI
     local ok,orders=false,nil
     if api and api.OpenOrders then ok,orders=pcall(api.OpenOrders) end
@@ -642,8 +821,10 @@ function P.Explain(r)
 end
 
 function P.Lookup(bag,slot,id,link,count)
+    if bag==nil or slot==nil then return end
+    local key=bag..":"..slot
     local source=P.plan or P.sender
-    local r=source and bag~=nil and slot~=nil and source.bySlot[bag..":"..slot]
+    local r=P.personal and P.personal.bySlot[key] or source and source.bySlot[key]
     if r and r.item.id==id and (not count or count==r.item.count) and (not link or link==r.item.link) then return r end
 end
 
@@ -661,7 +842,7 @@ events:SetScript("OnEvent",function(_,event)
         if C_Timer and C_Timer.After then
             C_Timer.After(0,function() if P.atBank and P.BankButton then P.BankButton(true) end end)
         end
-    elseif event=="BANKFRAME_CLOSED" then P.atBank=false; P.plan=nil; P.acceptGaps=nil end
+    elseif event=="BANKFRAME_CLOSED" then P.atBank=false; P.plan=nil; P.personal=nil; P.family=nil; P.acceptGaps=nil end
     if P.BankButton then P.BankButton(P.atBank) end
     if P.atBank or event=="BANKFRAME_CLOSED" then BS.QueueScan() end
 end)

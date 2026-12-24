@@ -12,14 +12,7 @@ function BS.ConfiguredEvaluator()
 end
 
 function BS.ActiveEvaluator()
-    local selected = BS.ConfiguredEvaluator()
-    -- Only Practical adapts to the character's loadout. A loading provider
-    -- or an unknown individual item must never become a financial guess.
-    if selected == "practical" and not ItemTreeAPI then
-        local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
-        if not loaded or not loaded("ItemTree") then return "legacy" end
-    end
-    return selected
+    return BS.ConfiguredEvaluator()
 end
 
 function BS.SelectEvaluator(key)
@@ -41,9 +34,12 @@ end
 function BS.ItemTreeFacts(item)
     local api = ItemTreeAPI
     if not api or api.version ~= 1 or (api.demo and api.demo.on) then return nil end
-    if api.IsReady and not api.IsReady() then return nil end
+    if api.IsReady then
+        local ok,ready=pcall(api.IsReady)
+        if not ok or not ready then return nil end
+    end
     local ok, facts = pcall(api.GetItemFacts, item.id, item.link)
-    return ok and facts or nil
+    return ok and type(facts)=="table" and facts or nil
 end
 
 local function HasTag(keep, tag)
@@ -53,13 +49,15 @@ end
 
 -- Use the same market evidence for bag and bank decisions. ItemTree also
 -- supports price sources that are not directly available to the native reader.
-function BS.SaleQuote(item, facts, canDE)
-    local q = {}
-    if BS.GetQuote and (not facts or Auctionator or TSM_API or BS.atAH or canDE) then
-        q = BS.GetQuote(item) or {}
-    end
-    local price = facts and facts.price
-    if not q.ah and price and type(price.copper) == "number" and price.copper > 0 and
+local function nativeQuote(item)
+    return BS.GetQuote and BS.GetQuote(item) or {}
+end
+
+function BS.SaleQuote(item, facts, canDE, observed)
+    local q = observed or nativeQuote(item)
+    local price = facts and facts.known~=false and facts.price
+    if not q.ah and price and not (price.source and tostring(price.source):lower()=="vendor")
+        and type(price.copper) == "number" and price.copper > 0 and
         not (facts.keep and facts.keep.noAuctionData) then
         local combined={}
         for key,value in pairs(q) do combined[key]=value end
@@ -75,10 +73,13 @@ end
 
 -- Capture the observed quote and eligibility once. Splitting the stack can
 -- change the best sale because deposits and the minimum gain apply per stack.
-local function saleFor(item,ctx,cfg,facts)
+local function saleFor(item,ctx,cfg,facts,observed)
     local canDE=eligibleForDE(item,facts,ctx)
     local quote={}
-    if facts or BS.ActiveEvaluator()=="legacy" then quote=BS.SaleQuote(item,facts,canDE) end
+    local evaluator=BS.ActiveEvaluator()
+    if facts or evaluator=="legacy" or evaluator=="practical" then
+        quote=BS.SaleQuote(item,facts,canDE,observed)
+    end
     local saleItem=item
     if item.questUse and item.quest and not item.permanentQuest and item.classID~=12 then
         saleItem={}
@@ -92,13 +93,13 @@ local function saleFor(item,ctx,cfg,facts)
         if sale.letter=="?" then sale.letter=nil end
         if sale.verdict=="AH" then sale.priceSource=quote.source or "Auction"
         elseif sale.verdict=="DE" then sale.priceSource=quote.deSource or "Expected materials"
-        elseif sale.verdict=="Vendor" then
-            sale.priceSource="Vendor"
+        elseif sale.verdict=="Vendor" or (sale.verdict=="Review" and item.loaded and sale.ah) then
+            if sale.verdict=="Vendor" then sale.priceSource="Vendor" end
             if sale.depositUnaffordable then sale.reason="The auction deposit exceeds your available money."
-            elseif sale.quoteStale then sale.reason="The auction quote is older than your price setting."
+            elseif sale.quoteStale then sale.reason=("Auction quote is %d days old (limit %d days)."):format(quote.age,cfg.maxAge or BS.defaults.maxAge)
             elseif sale.auctionGain then
                 sale.reason="Estimated auction gain "..BS.Money(sale.auctionGain)..
-                    " falls below your minimum of "..BS.Money(math.ceil(sale.threshold)).."."
+                    " falls below your minimum of "..BS.Money(math.ceil(sale.auctionThreshold)).."."
             end
         end
         return sale
@@ -113,7 +114,7 @@ function BS.ItemTreeLetter(facts, item)
     local bridge = bags and bags.ns and bags.ns.ItemTree
     local kept
     if bridge and bridge.IsKeep then
-        local ok, result = pcall(BS.originalItemTreeIsKeep or bridge.IsKeep, facts)
+        local ok, result = pcall(bridge.IsKeep, facts)
         if ok then kept = result end
     end
     if kept == nil then
@@ -155,7 +156,8 @@ BS.RegisterEvaluator("legacy", {
     label = "Bag Steward appraisal",
     Evaluate = function(item, ctx, cfg, facts, saleForUnits)
         local row = (saleForUnits or saleFor(item,ctx,cfg,facts))(item.count)
-        if item.id == 6948 then
+        if item.id == 6948 and BS.KeepEnabled("keepHearth",cfg) then
+            row.keepRule="keepHearth"
             row.verdict,row.letter,row.reason = "Keep","K","Hearthstone for return travel."
             row.protectedByProvider=true
         elseif item.quest and not cfg.ignoreQuest then
@@ -179,50 +181,98 @@ local function untrackedQuestReagent(item,facts,ctx)
     return not BS.FutureQuestReason(item,facts,ctx)
 end
 
+-- Practical starts from the same appraisal with or without ItemTree.
+-- Only a specific use can reserve the item. Generic tags never set its sale route.
+-- Use the same live item link and primary scale as Poise's own bag arrows.
+-- Its verdict includes wearability, weapon pairs and any selected gear set.
+-- Never persist it as a manual Keep or use it to score another character.
+local function poiseUpgrade(p,link)
+    local scale=p.Scales:Main()
+    if not scale then return end
+    local v=p.Upgrades:Check(link,scale)
+    if not v or not v.usable or not v.upgrade or v.later or v.barred then return end
+    local label=p.GearSets and p.GearSets.Label and p.GearSets:Label(scale) or scale.name
+    local gain=type(v.gain)=="number" and v.gain>0 and (" (+%.0f%%)"):format(v.gain) or ""
+    return "Poise"..(label and (" · "..label) or "").." · Usable upgrade"..gain.."."
+end
+
+function BS.PlayerGearUpgrade(item,cfg)
+    if not item.loaded or not item.link or (item.classID~=2 and item.classID~=4)
+        or not BS.KeepEnabled("keepGear",cfg) or type(Poise)~="table" or not Poise.ready then return end
+    local ok,reason=pcall(poiseUpgrade,Poise,item.link)
+    if ok then return reason end
+end
+
+local function hasUse(item, facts, ctx, cfg)
+    local keep = facts and facts.keep
+    if not keep or facts.known==false or keep.off or keep.never then return false end
+    if keep.always then return "external" end
+    local function enabled(key) return BS.KeepEnabled(key,cfg) and key end
+    local parts=keep.upToParts or {}
+    if keep.crate then return keep.crate.verdict=="keep" and enabled("keepCrates") end
+    if (tonumber(parts.crates) or 0)>0 and enabled("keepCrates") then return "keepCrates" end
+    if (tonumber(parts.route) or 0)>0 or (tonumber(parts.stock) or 0)>0
+        or (facts.route and facts.route.needed and (tonumber(facts.route.need) or 0)>0)
+        or (keep.stock and keep.stock.every) then return enabled("keepTraining") end
+    if keep.bag and keep.bag.keep then return enabled("keepBags") end
+    if item.tool or keep.tool then return (keep.marked or keep.byUse) and enabled("ignoreTools") end
+    if item.quest or item.questUse then return false end -- QuestReserveUnits owns the quantity.
+    local c=keep.consumable
+    if c and (c.kind=="bandage" or c.kind=="food" or c.kind=="drink" or c.kind=="potion"
+        or c.xpFood or c.buffFood) then return false end -- SupplyReason owns the stack.
+    if keep.action and keep.action.now then return enabled("keepActions") end
+    local upgrade=keep.gear and keep.gear.upgrade
+    if not (upgrade or keep.marked or keep.byUse or HasTag(keep,"keep")) then return false end
+    if untrackedQuestReagent(item,facts,ctx) then return false end
+    if (facts.quests and (facts.quests.keepUpTo or 0)>0) or (parts.quests or 0)>0 then
+        return enabled("ignoreQuest")
+    end
+    if keep.gear then
+        if not enabled("keepGear") or not upgrade then return false end
+        if type(item.requiredLevel)=="number" and item.requiredLevel>UnitLevel("player") then return false end
+        if C_Item and C_Item.IsUsableItem and not InCombatLockdown() then
+            local ok,value=pcall(C_Item.IsUsableItem,item.link or item.id)
+            if ok and (not issecretvalue or not issecretvalue(value)) and value==false then return false end
+        end
+        return "keepGear"
+    end
+    if keep.legendary then return enabled("keepLegendary") end
+    if keep.darkmoon then return enabled("keepFaire") end
+    if keep.ammo then return enabled("keepAmmo") end
+    if keep.camp or keep.toy or keep.cosmetic then return enabled("keepCollectibles") end
+    if keep.stock or (tonumber(keep.need) or 0)>0 or (facts.route and facts.route.needed)
+        or (keep.why and (keep.why.kind=="trade" or keep.why.kind=="recipe")) then return enabled("keepTraining") end
+    if BS.FutureQuestReason and BS.FutureQuestReason(item,facts,ctx) then return enabled("ignoreQuest") end
+    if keep.why and keep.why.kind=="chain" then return enabled("keepChain") end
+    if keep.why and keep.why.kind=="tracked" then return enabled("keepTracked") end
+    return facts.uses and (tonumber(facts.uses.current) or 0)>0 and enabled("keepCurrent")
+end
+
 BS.RegisterEvaluator("practical", {
-    label = "Practical / ItemTree facts",
-    Evaluate = function(item, ctx, cfg, suppliedFacts)
-        local row = BS.providers.itemtree.Evaluate(item, ctx, cfg, suppliedFacts)
-        row.provider, row.providerLabel = "practical", "Practical / ItemTree facts"
-        local keep = row.facts and row.facts.keep
-        local gear = keep and keep.gear
-        if row.letter ~= "K" or keep.always or (keep.action and keep.action.now)
-            or (keep.bag and keep.bag.keep) or (keep.stock and keep.stock.every) then return row end
-        local questOnly=untrackedQuestReagent(item,row.facts,ctx)
-        -- A weapon or armor piece can be a turn-in even when it cannot be equipped.
-        if gear and (item.classID==2 or item.classID==4) then
-            local quests = row.facts.quests
-            if (quests and (quests.keepUpTo or 0)>0) or
-                (keep.upToParts and (keep.upToParts.quests or 0)>0) then return row end
+    label = "Practical",
+    Evaluate = function(item, ctx, cfg, facts, saleForUnits)
+        local row=BS.providers.legacy.Evaluate(item,ctx,cfg,facts,saleForUnits)
+        row.provider,row.providerLabel,row.facts="practical","Practical",facts
+        local upgrade=BS.PlayerGearUpgrade(item,cfg)
+        if upgrade then
+            row.verdict,row.letter,row.keepRule,row.reason="Keep","K","keepGear",upgrade
+            return row
         end
-        if not gear and not questOnly then return row end
-        local usable
-        if questOnly then
-            usable=false
-        elseif type(item.requiredLevel) == "number" and item.requiredLevel > UnitLevel("player") then
-            usable = false
-        elseif C_Item and C_Item.IsUsableItem and not InCombatLockdown() then
-            local ok, value = pcall(C_Item.IsUsableItem, item.link or item.id)
-            if ok and (not issecretvalue or not issecretvalue(value)) and type(value) == "boolean" then usable = value end
-        end
-        if usable == false then
-            row.protectedByProvider = nil
-            row.verdict, row.letter = "Review", nil
-            row.reason = questOnly and "No tracked quest needs this reagent." or "Not usable now; future training or levels do not create an automatic Keep."
-            if row.vendor and row.vendor > 0 then
-                row.verdict, row.letter = "Vendor", "V"
-                row.loss, row.unknown, row.priceSource = row.vendor, false, "Vendor"
-                row.reason = row.reason .. " Vendor value shown; check any auction value before disposing."
-            end
-            local price = row.facts.price
-            if item.bound == false and price and type(price.copper)=="number" and
-                price.copper * item.count > (row.vendor or 0) and not keep.noAuctionData then
-                row.verdict, row.letter = "AH", "A"
-                row.loss, row.unknown = price.copper * item.count, false
-                row.priceSource = price.source or "ItemTree auction quote"
-                row.reason = questOnly and "No tracked quest needs this reagent. ItemTree quotes an auction value." or
-                    "Not usable now; future training is not a Keep. ItemTree quotes an auction value."
-            end
+        local key=item.id~=6948 and hasUse(item,facts,ctx,cfg)
+        if key then
+            if key~="external" then row.keepRule=key end
+            local keep=facts.keep
+            row.verdict,row.letter="Keep","K"
+            local why=type(keep.why)=="table" and keep.why or {}
+            local use=why.name or why.profession
+            row.reason=key=="external" and "Always keep is set in ItemTree."
+                or key=="keepGear" and "ItemTree identifies an upgrade you can equip now."
+                or key=="keepCurrent" and ("ItemTree counts "..facts.uses.current.." current uses.")
+                or key=="keepLegendary" and "ItemTree identifies a legendary item."
+                or key=="keepActions" and keep.action.words
+                or use and ("ItemTree use: "..use..(why.viaProfession and (" via "..why.viaProfession) or ""))
+                or keep.line
+                or "ItemTree reports a current use."
         end
         return row
     end,
@@ -235,13 +285,14 @@ function BS.EvaluateUsingProvider(item, ctx, cfg, facts)
     item = {}
     for key, value in pairs(observation) do item[key] = value end
     item.obsoleteQuest=nil
+    local evaluator=BS.ActiveEvaluator()
+    local observed=evaluator=="practical" and nativeQuote(item) or nil
     facts = facts or BS.ItemTreeFacts(item)
     if item.quest and BS.QuestIsRetired and BS.QuestIsRetired(item, facts) then
         item.quest, item.retiredQuest = false, true
     end
-    local evaluator=BS.ActiveEvaluator()
     local provider=BS.providers[evaluator]
-    local saleForUnits=saleFor(item,ctx,cfg,facts)
+    local saleForUnits=saleFor(item,ctx,cfg,facts,observed)
     local advice=provider and provider.Evaluate(item,ctx,cfg,facts,saleForUnits) or
         {item=item,count=item.count,verdict="Review",unknown=true,loss=0,
             reason="The selected evaluator is unavailable.",quote={}}
@@ -254,26 +305,28 @@ function BS.EvaluateUsingProvider(item, ctx, cfg, facts)
     if material and (material.id~=item.id or material.link~=item.link or material.count~=item.count) then material=nil end
     if hold and material and material.quantity>0 then
         local reason=("ItemTree material estimate: %d for training, %d for carried crates."):format(material.route,material.crates)
-        claims[#claims+1]={kind="supply",route="Keep",units=material.quantity,reason=reason}
+        claims[#claims+1]={kind="supply",rule=material.crates>0 and "keepCrates" or "keepTraining",route="Keep",units=material.quantity,reason=reason}
     end
     if hold and not material and not storage and not questOnly then
-        claims[#claims+1]={kind="providerKeep",route="Keep",reason=advice.reason,
+        claims[#claims+1]={kind="providerKeep",rule=advice.keepRule,route="Keep",reason=advice.reason,
             fields={protectedByProvider=true}}
     end
     BS.ProtectClaims(claims,item,ctx,cfg,storage)
-    local reserved=BS.ProfessionReserve and BS.ProfessionReserve(item,ctx)
+    local reserved=BS.KeepEnabled("keepProjects",cfg) and BS.ProfessionReserve and BS.ProfessionReserve(item,ctx)
     if reserved and reserved.quantity>0 then
         claims[#claims+1]={kind="project",route="Keep",units=reserved.quantity,
             reason=("Reserved %d of this stack for %s."):format(reserved.quantity,reserved.project or "active profession projects"),
             fields={professionReserve=reserved.quantity,protectedByProvider=true}}
     end
-    local supply=evaluator=="practical" and BS.SupplyReason and BS.SupplyReason(item,facts,ctx)
-    if not supply and item.id==255663 and BS.ConfiguredEvaluator()=="practical" and GetInstanceInfo
+    local supply,supplyRule
+    if evaluator=="practical" and BS.SupplyReason then supply,supplyRule=BS.SupplyReason(item,facts,ctx) end
+    if not supply and BS.KeepEnabled("keepWind",cfg) and item.id==255663 and BS.ConfiguredEvaluator()=="practical" and GetInstanceInfo
         and select(8,GetInstanceInfo())==2991 and not (facts and facts.keep and (facts.keep.never or facts.keep.off)) then
+        supplyRule="keepWind"
         supply="Windstones are local currency and restore health and mana on Zephras Isle."
     end
     if supply then
-        claims[#claims+1]={kind="supply",route="Keep",reason=supply,fields={supplyReserve=true,protectedByProvider=true}}
+        claims[#claims+1]={kind="supply",rule=supplyRule,route="Keep",reason=supply,fields={supplyReserve=true,protectedByProvider=true}}
     end
 
     local clutter=BS.QuestClutter and BS.QuestClutter(item,facts,ctx)
@@ -281,11 +334,14 @@ function BS.EvaluateUsingProvider(item, ctx, cfg, facts)
     if obsolete then claims[#claims+1]=obsolete end
     local released=ctx.releasedKeeps and ctx.releasedKeeps[item.id]
     local base=advice
-    if hold or released or evaluator=="practical" and (advice.letter=="A" or advice.letter=="V") then
+    if hold or released then
         base=saleForUnits(item.count)
         base.provider,base.providerLabel=advice.provider,advice.providerLabel
         if advice.letter=="V" and base.letter=="V" and not base.quoteStale and not base.auctionGain
             and not base.depositUnaffordable then base.reason=advice.reason end
+    end
+    if evaluator=="practical" and BS.BandageComparison then
+        base.bandageComparison=BS.BandageComparison(item,ctx)
     end
     base.item,base.facts,base.questClutter,base.saleForUnits=item,facts,clutter,saleForUnits
     if released then
@@ -297,6 +353,14 @@ function BS.EvaluateUsingProvider(item, ctx, cfg, facts)
     return BS.ResolveStack(base,claims)
 end
 
+-- Unfilled Forever crates have no vendor fallback. Show Review even without ItemTree.
+function BS.IsCrateReview(row)
+    if row.verdict~="Review" or not row.item or not row.item.loaded then return false end
+    local id=row.item.id
+    return (row.facts and row.facts.keep and type(row.facts.keep.crate)=="table")
+        or (type(id)=="number" and (id==248549 or (id>=248682 and id<=248699) or (id>=248702 and id<=248713)))
+end
+
 -- Older Steward Badges releases have a fixed color table and only understand K here.
 function BS.BadgeLetter(facts, info, bag, slot, supportsMailBadge)
     -- The older Daylight companion also reads this display preference here.
@@ -304,6 +368,7 @@ function BS.BadgeLetter(facts, info, bag, slot, supportsMailBadge)
     local id = info and info.itemID
     if not id or BS.IsSpellTotem(id) then return nil end
     local function mark(row)
+        if supportsMailBadge and BS.IsCrateReview(row) then return "?",row.split end
         if not row.letter or row.letter=="?" then return end
         if row.letter=="M" and (not supportsMailBadge or bag==nil or slot==nil) then return "K",row.split end
         return row.letter,row.split
@@ -327,7 +392,12 @@ function BS.BadgeLetter(facts, info, bag, slot, supportsMailBadge)
             if found then return letter,split end
         end
     end
-    if not facts then return nil end
+    -- Daylight can defer its optional facts lookup until after the exact stack lookup.
+    if type(facts)=="function" then
+        local ok,result=pcall(facts,id,info.hyperlink,bag)
+        facts=ok and result or nil
+    end
+    if type(facts)~="table" then return nil end
     local getter = C_Item and C_Item.GetItemInfo or GetItemInfo
     local data = getter and {getter(info.hyperlink or id)} or {}
     local item = {id=id, link=info.hyperlink, count=info.stackCount or 1, name=data[1], loaded=data[1]~=nil,
@@ -343,58 +413,116 @@ function BS.BadgeLetter(facts, info, bag, slot, supportsMailBadge)
     return mark(row)
 end
 
-function BS.ProviderDetail(row)
+-- Use the resolved scan for both Details and /bs why. No second policy or price lookup.
+local ruleForClaim={spellFocus="keepTotems",quest="ignoreQuest",tool="ignoreTools",
+    cast="keepCast",project="keepProjects"}
+local claimLabels={manualKeep="Always keep",manualBank="Keep in bank",excluded="Keep here",
+    release="Stop keeping",order="Order",floor="Bank minimum",transfer="Alt upgrade",
+    storage="Bank demand",bankAward="Bank plan",obsolete="Obsolete quest",sale="Appraisal",
+    providerKeep="ItemTree",supply="Carried supplies"}
+
+local function dropReason(row)
+    local i=row.item
+    if i.locked then return "Stack locked." end
+    if row.split then return "Only part is reserved. Split off the surplus to drop it separately." end
+    if BS.IsSpellTotem(i.id) then return "Reusable spell requirement." end
+    if row.bankKeep or row.verdict=="Bank" or row.verdict=="Send to alt" then return "Reserved for storage or delivery." end
+    if not i.loaded then return "Waiting for item data." end
+    local first,need=BS.DropContext()
+    if i.bag==nil or i.slot==nil then return end
+    if need and not BS.LootDropHelps(i,need) then return "This slot cannot make room for the selected loot." end
+    if not first then return "No eligible stack can free the requested slot." end
+    local winner=first.item
+    local chosen=i.bag==winner.bag and i.slot==winner.slot and i.id==winner.id
+    local value=first.unknown and "value unknown" or BS.Money(first.loss)
+    local name=(winner.name or winner.link or ("Item "..winner.id)).." × "..winner.count..
+        " ("..value..", bag "..winner.bag..", slot "..winner.slot..")"
+    if chosen then
+        if first.lastResort then
+            return "No eligible ordinary stack. "..(first.unknown and "Keep value unknown." or "Cheapest Keep.")
+        end
+        if first.unknown then return "No priced option in this bag group. Review before dropping." end
+        return "First choice at "..value.." for the whole stack. Ties use bag and slot order."
+    end
+    if row.verdict=="Keep" and not first.lastResort then return "Keep waits until ordinary options run out. First choice is "..name.."." end
+    if not need and BS.free==0 and i.special and not winner.special then return "General bag space comes first. First choice is "..name.."." end
+    if (row.appraisal or row).unknown and not first.unknown then return "Known prices come first. First choice is "..name.."." end
+    if first.unknown then return "Values unknown. Bag and slot order favor "..name.."." end
+    if row.loss==first.loss then return "Same value. Bag and slot order favor "..name.."." end
+    return "First choice is "..name.."."
+end
+
+function BS.DecisionEvidence(row)
+    local lines={}
+    local automatic=false
+    for _,entry in ipairs(row.trace or {}) do
+        local c=entry.claim
+        local key=c.rule or ruleForClaim[c.kind]
+        local label=BS.ruleTitles[key] or claimLabels[c.kind]
+        if label and entry.units>0 then
+            lines[#lines+1]=label.." · "..c.route.." "..entry.units.." of "..row.count
+            if c.reason and c.reason~=row.reason then lines[#lines+1]=c.reason end
+            if key then automatic=true end
+        elseif key and c.route=="Keep" and row.verdict=="Keep" and (c.units or row.count)>0 then
+            lines[#lines+1]="Also matches "..label..". "..(c.reason or "")
+            automatic=true
+        end
+    end
+    if row.bandageComparison then lines[#lines+1]=row.bandageComparison end
+    if row.provider=="practical" and not row.split and (row.keep or 0)==0 and not row.userReleased then
+        lines[#lines+1]="No Keep, bank or delivery rule reserved this stack."
+    end
+    if automatic then lines[#lines+1]="Change automatic rules in Settings > Keep rules." end
+    if row.item and row.item.bag~=nil and row.item.slot~=nil and BS.bySlot and
+        BS.bySlot[row.item.bag..":"..row.item.slot] then
+        local why=dropReason(row)
+        if why then lines[#lines+1]="Make room · "..why end
+    end
+    return table.concat(lines,"\n")
+end
+
+function BS.ProviderDetail(row,planText)
     if row.provider ~= "itemtree" and row.provider ~= "practical" then return nil end
-    return (row.item.link or row.item.name) .. " x" .. row.count .. "\n\n" ..
-        "Evaluator: " .. (row.providerLabel or "ItemTree") .. "\n" .. row.reason .. "\n\n" ..
-        "Whole-stack value: " .. (row.unknown and "Unknown" or BS.Money(row.loss)) ..
-        "\nPrice source: " .. (row.priceSource or "Unknown") ..
-        "\nVendor return: " .. BS.Money(row.vendor) ..
-        "\n\nThe loot panel, K/V/A/B/D badge and Mail Steward use this same decision.\n" ..
-        "An auction quote is an asking price, not a guaranteed sale." ..
-        (BS.QuestClutterDetail and BS.QuestClutterDetail(row) or "")
+    local sale=row.appraisal or row
+    local q=sale.quote or {}
+    local lines={row.reason or row.verdict}
+    if planText then lines[#lines+1]="\n|cffffd100Bank Plan|r\n"..planText end
+    local evidence=BS.DecisionEvidence(row)
+    if evidence~="" then lines[#lines+1]="\n|cffffd100How Bag Steward decided|r\n"..evidence end
+    lines[#lines+1]="\n|cffffd100Whole-stack value|r  "..(sale.unknown and "Unknown" or BS.Money(sale.loss))
+    lines[#lines+1]="Vendor return: "..BS.Money(sale.vendor)
+    if sale.grossAH then
+        lines[#lines+1]="Last auction quote: "..BS.Money(q.ah).." each · "..BS.Money(sale.grossAH).." total ("..(q.source or "Auction")..")"
+        lines[#lines+1]="Expected return: "..BS.Money(sale.ah).." after fees, risk and time."
+        if q.age then lines[#lines+1]="Quote age: "..q.age.." days"..(sale.quoteStale and " (stale)" or "") end
+        if sale.depositUnaffordable then lines[#lines+1]="Cannot cover the "..BS.Money(sale.deposit).." deposit." end
+    elseif q.ah then
+        lines[#lines+1]="Auction excluded for bound, quest or unconfirmed trade status."
+    elseif row.provider=="practical" then
+        lines[#lines+1]="No auction quote available."
+    end
+    if sale.de then lines[#lines+1]="Estimated disenchant return: "..BS.Money(sale.de) end
+    local auction = BS.AuctionContextText(sale)
+    if auction then
+        lines[#lines+1]=auction
+        lines[#lines+1]="Bag holding cost: "..BS.Money(sale.holdingCost)
+    end
+    if sale.de and sale.deThreshold then lines[#lines+1]="Minimum disenchant gain: "..BS.Money(math.ceil(sale.deThreshold)) end
+    if row.verdict~="Keep" and sale.reason and sale.reason~=row.reason then lines[#lines+1]=sale.reason end
+    if sale.priceSource then lines[#lines+1]="Price source: "..sale.priceSource end
+    lines[#lines+1]="Evaluator: "..(row.providerLabel or "ItemTree")
+    return table.concat(lines,"\n")..(BS.QuestClutterDetail and BS.QuestClutterDetail(row) or "")
 end
 
 function BS.ConnectEvaluator()
+    if type(Poise)=="table" and Poise.On and BS.poiseConnected~=Poise then
+        if pcall(Poise.On,Poise,"REFRESH",function() BS.QueueScan() end) then BS.poiseConnected=Poise end
+    end
     local api = ItemTreeAPI
     if api and not BS.itemTreeConnected then
         BS.itemTreeConnected = true
         if api.RegisterReadyCallback then api.RegisterReadyCallback(function() BS.QueueScan() end) end
         if api.RegisterChangeCallback then api.RegisterChangeCallback(function() BS.QueueScan() end) end
         if api.RequestData then pcall(api.RequestData) end
-    end
-    local module = DaylightUI and DaylightUI.GetModule and DaylightUI:GetModule("Bags")
-    local bridge = module and module.ns and module.ns.ItemTree
-    if bridge and bridge.IsKeep and not BS.originalItemTreeIsKeep then
-        BS.originalItemTreeIsKeep = bridge.IsKeep
-        local function reserved(row, released)
-            if not row then return false end
-            -- An explicit release still leaves DE and excluded alt mail here.
-            if row.verdict=="DE" or row.altMailExcluded then return true end
-            return not released and (row.split or BS.IsKept(row) or BS.IsProtected(row)
-                or row.supplyReserve or BS.AltUpgrade(row))
-        end
-        bridge.IsKeep = function(facts,bag,slot)
-            local id = type(facts)=="table" and facts.itemId
-            if id then
-                local char=BS.char
-                local released=char and char.releasedKeeps and char.releasedKeeps[id]
-                if not released and char and ((char.ignored and char.ignored[id])
-                    or (char.banked and char.banked[id])) then return true end
-                bag,slot=bag or facts.bag,slot or facts.slot
-                local exact=BS.Decision(bag,slot,id,facts.hyperlink,facts.stackCount,facts.itemGUID)
-                if exact then
-                    if reserved(exact,released) then return true end
-                else
-                    -- Daylight normally supplies item-wide facts here. Selling
-                    -- any copy could consume a reserve in a different stack.
-                    for _,row in ipairs(BS.rows or {}) do
-                        if row.item.id==id and reserved(row,released) then return true end
-                    end
-                end
-                if released then return false end
-            end
-            return BS.originalItemTreeIsKeep(facts)
-        end
     end
 end

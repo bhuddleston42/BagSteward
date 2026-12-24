@@ -13,7 +13,7 @@ GetRealmName = function() return "Fixture" end
 GetMoney = function() return 200000 end
 InCombatLockdown = function() return false end
 CursorHasItem = function() return false end
-CreateFrame = function() return {RegisterEvent=noop, SetScript=noop} end
+CreateFrame = function() return {RegisterEvent=noop, SetScript=function(self,k,f) self[k]=f end} end
 StaticPopupDialogs, SlashCmdList = {}, {}
 local tooltipHook
 GameTooltip={SetBagItem=noop}
@@ -21,7 +21,7 @@ hooksecurefunc=function(t,k,f)
     if t==GameTooltip and k=="SetBagItem" then tooltipHook=f end
 end
 for _,name in ipairs({"Engine","QuestNeeds","Providers","Supplies","Bank","Core","Integrations",
-    "BankRecipeRanks","BankPlan","BankPlanHost","BankPlanUI","PlanDetails"}) do
+    "BankRecipeRanks","BankPlan","BankPlanHost","BankPlanUI","PlanDetails","UI"}) do
     assert(loadfile(source.."/"..name..".lua"))("BagSteward", bs)
 end
 
@@ -188,6 +188,181 @@ local function routes(row)
     return counts
 end
 
+-- A profession match alone must not consume the whole sender stack before
+-- a shared forecast can be considered. Exercise the real scan and planner.
+do
+    local id=2840
+    local demand,status,quote=p.Demand,MailStewardOrderAPI.MaterialStatus,bs.GetQuote
+    local bank=actor("Player-42-3","Banker")
+    local roster=AltSteward.Characters
+    local other=actor("Player-42-4","Smith")
+    AltSteward.Characters=function() return {owner,artisan,other,bank} end
+    MailStewardOrderAPI.MaterialStatus=function() return {bankGUID=bank.guid} end
+    p.atBank=false
+    local stack=item(id,10,1)
+    stack.name="Copper Bar"
+    carried={stack}
+    bs.GetQuote=function()return {ah=172,source="TSM DBRecent",confidence=.8}end
+    local hint={known=true,keep={byUse=true,marked=true,why={kind="trade",profession="Mining",skill=186}},
+        uses={reagentSkills={186},current=1}}
+    facts[id]=hint
+    local own=0
+    p.Demand=function()
+        local requests={[peer]={name="Artisan",source="Estimated route",need=11,have=0,shortfall=11},
+            [other.guid]={name="Smith",source="Estimated route",need=27,have=0,shortfall=27}}
+        return {[id]=38},{},{"Unrelated cooking records"},{},{[player]={[id]=own}},{},{},
+            {[id]={[1]=38}},{},{[id]=requests}
+    end
+    local function scan() bs.Scan();return compareViews(stack) end
+    local r=scan()
+    eq(r.letter,"B","a possible future Mining use yields to estimated family demand")
+    eq(r.bankUnits,10,"all ten copper bars go to the banker")
+    if mail then
+        local delivery=mail.StewardMailDecision(mailPart(stack,r),{},{})
+        eq(delivery.route,"bank","Mail Steward routes the whole unreserved stack to the banker")
+    end
+    local text=bs.DetailText(r)
+    assert(r.reason:find("Banker",1,true) and r.reason:find("38",1,true),r.reason)
+    assert(text:find(r.reason,1,true)<text:find("Artisan",1,true))
+    assert(text:find("Artisan · short 11 · Estimated route",1,true))
+    assert(text:find("Smith · short 27 · Estimated route",1,true))
+    local full=p.DecisionText(r,true)
+    assert(full:find("needs 11, has 0, short 11",1,true) and full:find("Unrelated cooking records",1,true))
+    assert(not text:find("Unrelated cooking records",1,true) and not text:find("→",1,true))
+    own=4
+    r=scan()
+    eq(r.localKeep,4,"the sender's recorded need is credited first")
+    eq(r.bankUnits,6,"only surplus bars go to the bank")
+    if mail then
+        local mixed=mail.StewardMailDecision(mailPart(stack,r),{},{})
+        eq(mixed.action,"keep","Mail Steward does not send the reserved portion")
+    end
+    own=0
+    bs.char.ignored[id]=true
+    eq(scan().localKeep,10,"manual Keep still wins")
+    bs.char.ignored[id]=nil
+    reservations[id]={quantity=3,project="Assembly"}
+    r=scan()
+    eq(r.localKeep,3,"active project reserve")
+    eq(r.bankUnits,7,"the rest can supply the bank")
+    reservations[id]=nil
+    hint.route={needed=true,need=6}
+    eq(scan().localKeep,6,"quantified training need survives")
+    hint.route=nil
+    hint.keep.always=true
+    eq(scan().localKeep,10,"explicit ItemTree Keep survives")
+    hint.keep.always=nil
+    bank.bank.items={{id=id,count=34}}
+    eq(scan().bankUnits,4,"existing stock limits the award")
+    bank.bank.items={{id=id,count=38}}
+    eq(scan().bankUnits,0,"covered demand cannot trigger a bank award")
+    bank.bank.at=1
+    bs.Scan()
+    eq(bs.rows[1].letter,"K","no family override from stale inventory")
+    assert(bs.DetailText(bs.rows[1]):find("Banker's bank was last seen",1,true))
+    p.atBank=true
+    facts[id],carried=nil,{}
+    AltSteward.Characters,MailStewardOrderAPI.MaterialStatus,p.Demand,bs.GetQuote=roster,status,demand,quote
+end
+
+-- Both boots beat the worn pair, even though one is bound and the other's
+-- auction data is stale. Use the live scale rather than the recipient pool.
+do
+    local oldQuote,oldLevel,oldBroker,oldPoise,oldTree=bs.GetQuote,UnitLevel,bs.broker,Poise,ItemTreeAPI
+    local function boot(id,name,slot,bound,price)
+        local t=item(id,1,slot)
+        t.classID,t.subClassID,t.equipLoc,t.quality,t.maxStack=4,3,"INVTYPE_FEET",2,1
+        t.name,t.bound,t.vendor=name,bound,price
+        return t
+    end
+    local a=boot(3302,"Brackwater Boots",1,false,319)
+    local b=boot(281285,"Finscale Soles",2,true,141)
+    local junk=boot(2650,"Flimsy Chain Boots",3,false,501)
+    UnitLevel=function() return 10 end
+    carried={a,b,junk}
+    bs.broker={}
+    bs.GetQuote=function(i) return i.id==3302 and {ah=410,source="Auctionator",age=15,confidence=1} or {} end
+    local worn=3469
+    local scale={name="Retribution"}
+    local function verdict(_,link,s)
+        assert(s==scale)
+        local gain=worn==3469 and ({[a.link]=62,[b.link]=101})[link]
+        return {slot=8,usable=true,upgrade=not not gain,gain=gain}
+    end
+    Poise={ready=true,Scales={Main=function() return scale end},Upgrades={Check=verdict}}
+    bs.Scan()
+    for index,t in ipairs({a,b}) do
+        local row=compareViews(t)
+        eq(routes(row).Keep,1,"usable equipment upgrade")
+        eq(row.letter,"K","wearable gear badge")
+        assert(row.reason:find("Poise",1,true) and row.reason:find(index==1 and "+62%" or "+101%",1,true))
+        local detail=bs.ProviderDetail(row)
+        assert(not detail:find("Reliable cash",1,true))
+        if index==1 then assert(detail:find("15 days",1,true) and row.appraisal.quoteStale,detail) end
+        local lines={}
+        tooltipHook({AddLine=function(_,v) lines[#lines+1]=v end,Show=noop},0,index)
+        assert(lines[1]:find("Keep",1,true) and lines[2]==row.reason,table.concat(lines," / "))
+        assert(bs.ValidateTarget(row.item,true),"manual vendor action remains available")
+    end
+    assert(bs.broker.text:find(junk.name,1,true),"ordinary stack ahead of both cheaper upgrades")
+    bs.filter="Vendor"
+    eq(#bs.VisibleRows(),1,"only ordinary boots in vendor review")
+    eq(bs.VisibleRows()[1].item.id,junk.id,"vendor review identity")
+    bs.filter="Keep"
+    eq(#bs.VisibleRows(),2,"both upgrades in Keep review")
+    bs.filter=nil
+    local offer={kind="equipment",itemID=a.id,guid=peer,name=artisan.name,slot=8,
+        at=time(),gain=.5,reason="Improves stats",signature="boots"}
+    AltSteward.EquipmentUpgradeRecipients=function() return {artisan} end
+    AltSteward.EquipmentUpgradeSlots=function(link) return link==a.link and {offer} or {} end
+    bs.Scan()
+    eq(compareViews(a).letter,"K","wearer's upgrade before automatic alt offer")
+    if mail then mailPart(a,compareViews(a)) end
+    worn=b.id
+    bs.Scan()
+    eq(compareViews(a).letter,"M","offer to alt once no longer an upgrade")
+    AltSteward.EquipmentUpgradeRecipients,AltSteward.EquipmentUpgradeSlots=nil,nil
+    worn=3469
+    bs.char.releasedKeeps[a.id]=true
+    bs.Scan()
+    eq(compareViews(a).letter,"V","player override")
+    bs.char.releasedKeeps[a.id]=nil
+    ItemTreeAPI=nil
+    bs.Scan()
+    eq(compareViews(a).letter,"K","independent of ItemTree")
+    bs.db.keepGear=false
+    bs.Scan()
+    eq(compareViews(a).letter,"V","upgrade rule off")
+    bs.db.keepGear=true
+    local oldTimer=C_Timer
+    C_Timer={After=function(_,fn) fn() end}
+    local refresh
+    Poise.On=function(_,key,fn) if key=="REFRESH" then refresh=fn end end
+    bs.ConnectEvaluator()
+    refresh()
+    eq(compareViews(a).letter,"K","Poise refresh after rule re-enabled")
+    worn=b.id
+    bs.events:OnEvent("PLAYER_EQUIPMENT_CHANGED",8,true)
+    C_Timer=oldTimer
+    eq(compareViews(a).letter,"V","equipment changed")
+    worn=3469
+    Poise.Upgrades.Check=function() return {usable=false,upgrade=true,later=20} end
+    bs.Scan()
+    eq(compareViews(b).letter,"V","future upgrade")
+    Poise.Upgrades.Check=function() error("unavailable") end
+    bs.Scan()
+    eq(compareViews(b).letter,"V","unavailable provider")
+    Poise=nil
+    ItemTreeAPI=oldTree
+    facts[b.id]={known=true,keep={gear={upgrade=true}}}
+    bs.Scan()
+    eq(compareViews(b).letter,"K","ItemTree fallback")
+    facts[b.id]=nil
+    bs.GetQuote,UnitLevel,bs.broker,Poise=oldQuote,oldLevel,oldBroker,oldPoise
+    carried={}
+    print("Current character gear, badges, tooltip, broker and manual sale checks passed.")
+end
+
 -- The catalogue's quest quantity is independent of another crafter's demand.
 do
     local oldLevel,oldRXP=UnitLevel,bs.GetRXP
@@ -221,6 +396,15 @@ do
     tooltipHook(tip,0,1)
     eq(#lines,2,"same item and count in a reused slot")
     C_Item.GetItemGUID=originalGuid
+    local cached=bs.bySlot["0:1"]
+    bs.bySlot["0:1"]={item=carried[1],verdict="Keep",reason="Best bandage",loss=140,ignored=true}
+    tooltipHook(tip,0,1)
+    assert(lines[3]:find("Always keep",1,true) and lines[3]:find("1s 40c",1,true) and lines[4]=="Best bandage","one stack tooltip shows action, value and reason")
+    bs.db.showBagAdvice=false
+    tooltipHook(tip,0,1)
+    eq(#lines,4,"optional tooltip hidden")
+    bs.db.showBagAdvice=true
+    bs.bySlot["0:1"]=cached
     -- Synthetic low-level guide quest, independent of the recipe above.
     local step={elements={{tag="collect",questId=12345,id=ingredient,qty=3}}}
     local level=5
@@ -293,8 +477,7 @@ eq(n.Keep,6,"stock reserved for the local active project")
 eq(n.Bank,7,"stock owed for another character's explicit order")
 eq(n.Vendor,4,"independent sale quantity after both commitments")
 eq(row.split,true,"mixed stack gets a split marker")
-local ok, reason = bs.ValidateTarget(carried[1],true,true)
-assert(not ok and reason:lower():find("split",1,true),"vendor override must require splitting first")
+assert(bs.ValidateTarget(carried[1],true),"allocations do not veto selling a chosen whole stack")
 if mail then
     local recommendation = mail.StewardMailDecision(mailPart(carried[1],row),{}, {})
     eq(recommendation.action,"keep","mailbox holds mixed stack until split")

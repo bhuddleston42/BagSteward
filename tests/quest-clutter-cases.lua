@@ -77,7 +77,7 @@ return function(BS,check)
     local ordinary={item=item(801),verdict="Review",reason="No evidence",count=1}
     BS.rows={row,bank,ordinary};BS.review:Show();BS.SetReviewFilter("Quest leftovers")
     check(#BS.VisibleRows()==2,"dedicated review filter includes annotated Keep and Bank rows only")
-    check(BS.review.footer:GetText():find("normal item protections",1,true),"review footer explains protections")
+    check(BS.review.footer:GetText():find("Shift-left drops",1,true),"review footer explains the direct drop shortcut")
     local opened=false;BS.OpenReview=function()opened=true end
     SlashCmdList.BAGSTEWARD("quests")
     check(opened and BS.filter=="Quest leftovers","quests subcommand opens the review filter")

@@ -1,7 +1,7 @@
 package-as: BagSteward
 enable-nolib-creation: no
 manual-changelog:
-  filename: CHANGELOG.md
+  filename: RELEASE.md
   markup-type: markdown
 ignore:
   - .github

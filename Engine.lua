@@ -1,15 +1,53 @@
 local _, BS = ...
 _G.BagSteward = BS
-BS.VERSION = "0.8.1"
+BS.VERSION = "0.9.0"
 BS.defaults = {
     evaluator = "practical", autoVendor = true, autoAH = true, lootHelper = true, bagMarks = true, daylightBagMarks = true,
     makeRoomHotkey = false, pauseRXPDiscard = false,
-    minimapButton = true, ignoreQuest = true, ignoreTools = true,
-    confirmDrop = false, confirmSell = true, duration = 3, attempts = 2,
+    minimapButton = true,
+    showBagAdvice = true, confirmDrop = false, confirmSell = true, duration = 3, attempts = 2,
     ahCut = 0.05, defaultSaleRate = 0.35, minGain = 100, relativeGain = 0.25,
     copperPerHour = 0, secondsPerListing = 15, deSeconds = 5,
     deRealization = 0.85, depositFloor = 100, maxAge = 3,
 }
+-- Keys are the saved profile fields. The options panel renders this same list.
+BS.keepRules = {
+    { "ignoreQuest", "Quest items", "Active quest items and quantities needed for turn-ins." },
+    { "ignoreTools", "Profession tools", "Reusable tools, fishing poles and rods." },
+    { "keepHearth", "Hearthstone", "Your return trip." },
+    { "keepTotems", "Shaman totems", "The four reusable spell requirements." },
+    { "keepCast", "Spell reagents", "Supplies for spells you know." },
+    { "keepProjects", "Active crafting projects", "Materials reserved by Profession Steward." },
+    { "keepGear", "Usable gear upgrades", "Upgrades you can equip now, identified by Poise or ItemTree." },
+    { "keepBags", "Bag upgrades", "Useful bags identified by ItemTree." },
+    { "keepCrates", "Waylaid Crates", "Useful crates and materials to fill them." },
+    { "keepTraining", "Training materials", "Materials for ItemTree training and stock targets." },
+    { "keepWind", "Windstones", "Healing and currency on Zephras Isle." },
+    { "keepBandages", "Best bandages", "One stack of the strongest usable bandage." },
+    { "keepFood", "Best food", "One stack for restoring health." },
+    { "keepWater", "Best drinks", "One stack for restoring mana." },
+    { "keepPotions", "Best potions", "One stack for each type of restoration." },
+    { "keepBuffs", "Food buffs", "One stack per useful class or XP food." },
+    { "keepPet", "Pet food", "One stack your current pet can eat." },
+    { "keepActions", "Ready to use", "Items with an immediate ItemTree action." },
+    { "keepFaire", "Darkmoon Faire", "Items for Faire turn-ins." },
+    { "keepAmmo", "Ammunition", "Ammo identified for your character." },
+    { "keepCollectibles", "Collectibles and camping", "Toys, cosmetics and camp items." },
+    { "keepLegendary", "Legendary items", "Legendary items identified by ItemTree." },
+    { "keepTracked", "Tracked professions", "Materials for a profession you track in ItemTree." },
+    { "keepChain", "Intermediate materials", "Materials used through another recipe." },
+    { "keepCurrent", "Current use count", "ItemTree reports a current use without a named rule." },
+}
+BS.ruleTitles={}
+for _,rule in ipairs(BS.keepRules) do
+    BS.defaults[rule[1]]=true
+    BS.ruleTitles[rule[1]]=rule[2]
+end
+
+function BS.KeepEnabled(key,cfg)
+    return (cfg or BS.db or BS.defaults)[key]~=false
+end
+
 BS.colors = {AH = "ff77bbff", Vendor = "ffffcc66", DE = "ffc68cff",
     Keep = "ff88dd88", Bank = "ffc7a3ff", Review = "ffbbbbbb", Obsolete = "ffff8059", Discard = "ffff8059"}
 BS.marks = {AH = "A", Vendor = "V", DE = "D", Keep = "K", Bank = "B", Review = "?", Discard = "X"}
@@ -39,7 +77,7 @@ local professionTools = {
 -- These are reusable spell requirements. Equippable relics have separate IDs.
 local spellTotems = {[5175]=true, [5176]=true, [5177]=true, [5178]=true}
 function BS.IsSpellTotem(id)
-    return spellTotems[id] == true
+    return spellTotems[id] == true and BS.KeepEnabled("keepTotems")
 end
 
 function BS.IsProfessionTool(id, classID, subClassID)
@@ -326,6 +364,34 @@ function BS.Decision(bag,slot,id,link,count,guid)
     return row or pick,pick
 end
 
+local auctionLabels = {field="Away from AH", town="AH nearby", open="AH open"}
+
+function BS.AuctionContextText(sale)
+    if not sale.ah or not sale.auctionThreshold then return end
+    local label = auctionLabels[sale.auctionAccess] or auctionLabels.field
+    if sale.bagPressure then
+        if sale.auctionAccess=="town" then label = label.." · Half bag penalty"
+        elseif sale.auctionAccess=="open" then label = label.." · No bag penalty" end
+    end
+    return label.." · Minimum gain "..BS.Money(math.ceil(sale.auctionThreshold))
+end
+
+function BS.AddStackAdvice(tip,row)
+    if not row or not row.verdict then return end
+    local sale=row.appraisal or row
+    local value=(sale.unknown or not sale.loss) and "Value unknown" or (BS.Money(sale.loss).." per stack")
+    local label=row.ignored and "Always keep" or row.obsoleteQuest and "Quest leftover"
+        or row.verdict=="AH" and "Auction" or row.verdict=="DE" and "Disenchant" or row.verdict
+    local title="Bag Steward · "..BS.Color(label,row.verdict)
+    if tip.AddDoubleLine then tip:AddDoubleLine(title,value,1,.82,.3,1,1,1)
+    else tip:AddLine(title.." · "..value,1,.82,.3,true) end
+    if row.reason and row.reason~="" then tip:AddLine(row.reason,.9,.9,.9,true) end
+    if (row.verdict=="Vendor" or row.verdict=="AH") and not sale.quoteStale and not sale.depositUnaffordable then
+        local detail = BS.AuctionContextText(sale)
+        if detail then tip:AddLine(detail,.65,.8,1,true) end
+    end
+end
+
 function BS.BadgeText(row)
     local mark=BS.BadgeSymbol(row.letter or BS.marks[row.verdict],row.ignored) or "?"
     return BS.Color(mark..(row.split and "+" or ""),row.obsoleteQuest and "Obsolete" or row.verdict)
@@ -343,8 +409,15 @@ function BS.Liquidate(item, count, quote, ctx, cfg, canDE)
     local income = (cfg.copperPerHour or 0) > 0 and cfg.copperPerHour or
         (600 + 8 * ((ctx.level or 1) - 1)^2)
     r.hourValue = income
-    r.threshold = math.max(cfg.minGain or BS.defaults.minGain, vendor * (cfg.relativeGain or BS.defaults.relativeGain)) *
-        (1 + math.max(0, (pressure - 0.75) / 0.25) * 2)
+    local minimum = math.max(cfg.minGain or BS.defaults.minGain, vendor * (cfg.relativeGain or BS.defaults.relativeGain))
+    local crowding = math.max(0, (pressure - 0.75) / 0.25)
+    -- Proximity discounts only the cost of carrying a stack to auction.
+    -- Preserve both configured minimums and the ordinary disenchant hurdle.
+    r.auctionAccess = ctx.auctionAccess or "field"
+    r.bagPressure = crowding > 0
+    local auctionPressure = crowding * (r.auctionAccess=="open" and 0 or r.auctionAccess=="town" and .5 or 1)
+    r.threshold = minimum * (1 + 2*crowding)
+    r.auctionThreshold = minimum * (1 + 2*auctionPressure)
     r.holdingCost = 0
     -- A short conservative horizon; regional sale rate is a per-listing proxy,
     -- not a promise that this stack will sell.
@@ -368,8 +441,7 @@ function BS.Liquidate(item, count, quote, ctx, cfg, canDE)
             r.deposit = math.max(cfg.depositFloor or BS.defaults.depositFloor, math.floor(vendor * 0.05) * factor)
         end
         local handling = r.listings * income * (cfg.secondsPerListing or BS.defaults.secondsPerListing) / 3600
-        -- Value the blocked slot for 2 minutes at full bags, zero at <=75%.
-        r.holdingCost = income * 120 / 3600 * math.max(0, (pressure-0.75)/0.25)
+        r.holdingCost = income * 120 / 3600 * auctionPressure
         r.ah = r.pSold * gross * (1 - (cfg.ahCut or BS.defaults.ahCut)) + (1-r.pSold)*vendor
             - r.failed*r.deposit - handling - r.holdingCost
         r.depositUnaffordable = ctx.money ~= nil and r.deposit > ctx.money
@@ -389,10 +461,9 @@ function BS.Liquidate(item, count, quote, ctx, cfg, canDE)
     local best = vendor
     r.auctionNet = r.ah
     r.auctionGain = r.ah and (r.ah - vendor)
-    r.auctionThreshold = r.threshold
     r.quoteStale = quote.age and quote.age > (cfg.maxAge or BS.defaults.maxAge)
     if item.loaded and r.ah and not r.depositUnaffordable and not r.quoteStale
-        and r.ah > best and r.ah >= best + r.threshold then
+        and r.ah > best and r.ah >= best + r.auctionThreshold then
         best, r.verdict, r.reason = r.ah, "AH", "Expected extra return clears the time and bag-space hurdle."
     end
     r.deGain = r.de and (r.de - best)
@@ -411,13 +482,13 @@ function BS.ProtectClaims(claims,item,ctx,cfg,storage)
             reason="K* Always keep applies to every copy on this character."}
     end
     local cast=ctx.castReserves and ctx.castReserves[tostring(item.bag)..":"..tostring(item.slot)]
-    if cast and cast.id==item.id and cast.count==item.count and cast.link==item.link then
+    if BS.KeepEnabled("keepCast",cfg) and cast and cast.id==item.id and cast.count==item.count and cast.link==item.link then
         claims[#claims+1]={kind="cast",route="Keep",units=cast.units,fields={supplyReserve=true},
             reason=("Keep %d for %s (%d per cast)."):format(cast.units,cast.spell,cast.perCast)}
     end
     if item.tool and cfg.ignoreTools then
         claims[#claims+1]={kind="tool",route="Keep",fields={protectedTool=true},
-            reason="Profession tool: kept by Bag Steward's protection setting."}
+            reason="Reusable tool for your profession."}
     end
     local required
     if BS.QuestReserveUnits then
@@ -427,7 +498,7 @@ function BS.ProtectClaims(claims,item,ctx,cfg,storage)
     end
     if required and required>0 then
         claims[#claims+1]={kind="quest",route="Keep",units=required,fields={questKeep=true},
-            reason=item.questUse and ("Quest reserve: "..item.questUse.text) or "Quest item: protected."}
+            reason=item.questUse and ("Quest reserve: "..item.questUse.text) or "This item is marked for a quest."}
     end
 end
 
@@ -443,19 +514,41 @@ function BS.Evaluate(item, quote, ctx, cfg, canDE)
     return BS.ResolveStack(base,claims)
 end
 
-function BS.Rank(rows, full)
-    local list = {}
-    for _, row in ipairs(rows) do
-        if not row.ignored and not BS.IsProtected(row) then list[#list+1] = row end
+-- Filter by the slot the loot actually needs before deciding whether a Keep
+-- is the last resort. Never change the underlying verdict or saved choice.
+function BS.Rank(rows, full, need)
+    local list, fallback = {}, nil
+    local function cheaper(a,b)
+        if full and not need and (not a.item.special)~=(not b.item.special) then return not a.item.special end
+        if (not a.unknown)~=(not b.unknown) then return not a.unknown end
+        if a.loss~=b.loss then return a.loss<b.loss end
+        if a.item.bag~=b.item.bag then return a.item.bag<b.item.bag end
+        return a.item.slot<b.item.slot
     end
-    table.sort(list, function(a, b)
-        if full and a.item.special ~= b.item.special then return not a.item.special end
-        if a.unknown ~= b.unknown then return not a.unknown end
-        if a.loss ~= b.loss then return a.loss < b.loss end
-        if a.item.bag ~= b.item.bag then return a.item.bag < b.item.bag end
-        return a.item.slot < b.item.slot
-    end)
+    for _,row in ipairs(rows) do
+        local item=row.item
+        if not item.locked and not row.split and not BS.IsSpellTotem(item.id)
+            and (not need or BS.LootDropHelps(item,need)) then
+            if not row.ignored and not BS.IsProtected(row) and not BS.IsKept(row) then
+                list[#list+1]=row
+            elseif row.verdict=="Keep" and item.loaded then
+                local option=shallowCopy(row)
+                option.lastResort=true
+                option.unknown=row.unknown or (row.appraisal and row.appraisal.unknown) or false
+                if not fallback or cheaper(option,fallback) then fallback=option end
+            end
+        end
+    end
+    if #list==0 and fallback then return {fallback} end
+    table.sort(list,cheaper)
     return list
+end
+
+-- Read the same choice the player sees, including any slot constraint for open loot.
+function BS.DropContext()
+    local f=BS.loot
+    if BS.lootOpen and f and f.need and f:IsShown() then return f.firstCandidate,f.need end
+    return BS.ranked and BS.ranked[1]
 end
 
 function BS.BagAcceptsLoot(bag, family, loot)

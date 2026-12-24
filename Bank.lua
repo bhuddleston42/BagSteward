@@ -237,6 +237,7 @@ local function savedSetItems()
 end
 
 local function transferableEquipment(item,facts)
+    if BS.PlayerGearUpgrade and BS.PlayerGearUpgrade(item) then return false end
     local keep=facts and facts.known and facts.keep
     if not keep or not item.loaded or not item.link or item.count~=1 or item.bound~=false
         or (item.classID~=2 and item.classID~=4) or not item.equipLoc or item.equipLoc==""
@@ -429,6 +430,7 @@ function BS.BankClaims(claims,row,item,ctx)
     end
     if item.questUse and item.questUse.blocked~=false or
         item.questID and BS.questNeeds and BS.questNeeds.active and BS.questNeeds.active[item.questID] then return end
+    if row.keepRule=="keepGear" then return end
     local location=key(item)
     local upgrade=(ctx.altBagUpgrades and ctx.altBagUpgrades[location]) or
         (ctx.altEquipmentUpgrades and ctx.altEquipmentUpgrades[location])

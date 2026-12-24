@@ -1,5 +1,5 @@
 local _, BS = ...
-local labels = {food="food", drink="water", health="healing potion", mana="mana potion", pet="pet food"}
+local labels = {bandage="bandage", food="food", drink="water", health="healing potion", mana="mana potion", pet="pet food"}
 local potionPools = {}
 local lastPetFood
 local function Plain(v)
@@ -25,6 +25,7 @@ local function PetContext()
 end
 
 function BS.PetSupplyInfo(item,facts,ctx)
+    if not BS.KeepEnabled("keepPet") then return end
     local pet=ctx.petFood
     local keep=facts and facts.keep
     if not pet or not item.loaded or (keep and keep.never) then return end
@@ -46,6 +47,7 @@ end
 -- inventing another set of food-stat weights. A stronger *healing* food does
 -- not replace a class-appropriate stat buff or a useful XP-food buff.
 function BS.BuffSupplyInfo(item,facts,ctx)
+    if not BS.KeepEnabled("keepBuffs") then return end
     local keep=facts and facts.keep
     local c=keep and keep.consumable
     if not facts or facts.known==false or not keep or keep.off or keep.never or
@@ -92,12 +94,35 @@ local function Pools(item)
     return pools
 end
 
+-- Unrestricted Forever bandages, using the same healing and First Aid
+-- requirements as Macro Steward. Battleground-only items need extra checks.
+local bandages = {
+    [1251]={84,1}, [2581]={144,20}, [3530]={203,50}, [3531]={378,75},
+    [6450]={504,100}, [6451]={800,125}, [8544]={1000,150}, [8545]={1384,175},
+    [14529]={1704,200}, [14530]={2504,225}, [23684]={3130,225},
+}
+
+local supplyRules={food="keepFood",drink="keepWater",potion="keepPotions",bandage="keepBandages"}
 function BS.SupplyInfo(item, facts, ctx)
     local keep = facts and facts.keep
+    local bandage=bandages[item.id]
+    if bandage and not BS.KeepEnabled("keepBandages") then return end
+    if bandage and item.loaded and not (keep and (keep.off or keep.never)) then
+        local read=C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID
+        if read then
+            local ok,skill=pcall(read,2942)
+            local rank=ok and skill and skill.rank
+            if Plain(rank) and type(rank)=="number" then
+                ctx.bandageRank=rank
+                if rank<bandage[2] or (item.requiredLevel or 0)>(ctx.level or UnitLevel("player")) then return end
+                return {strength=bandage[1],pools={"bandage"}}
+            end
+        end
+    end
     local c = keep and keep.consumable
     if not facts or facts.known==false or not keep or keep.off or keep.never or
         not item.loaded or not c or c.judged~=true or c.notFood then return end
-    if c.kind~="food" and c.kind~="drink" and c.kind~="potion" then return end
+    if not supplyRules[c.kind] or not BS.KeepEnabled(supplyRules[c.kind]) then return end
     -- These reasons have already passed ItemTree's class/skill/use gates.
     -- Weakness and a better tier are the only rejections this rule overrides.
     if c.why~=nil and c.why~="weak" and c.why~="better" then return end
@@ -107,6 +132,23 @@ function BS.SupplyInfo(item, facts, ctx)
 end
 
 local function Slot(item) return tostring(item.bag)..":"..tostring(item.slot) end
+
+function BS.BandageComparison(item,ctx)
+    local data=bandages[item.id]
+    if not data or not ctx.supplies or item.incoming then return end
+    if not BS.KeepEnabled("keepBandages") then return "Best bandages is off in Settings → Keep rules." end
+    local best=ctx.supplies.best.bandage
+    local skill=ctx.bandageRank
+    if skill and skill<data[2] then
+        return ("Best bandages · Requires First Aid %d. Your skill is %d."):format(data[2],skill)
+    end
+    if not best or Slot(best.item)==Slot(item) then return end
+    local i=best.item
+    return ("Best bandages · %s × %d in bag %d, slot %d restores %d health each. %s"):format(
+        i.name or i.link or ("Item "..i.id),i.count,i.bag,i.slot,best.strength,
+        data[1]==best.strength and "Equal healing favors the larger stack, then bag and slot order."
+            or ("This stack restores "..data[1].." each."))
+end
 
 local function stackBefore(a,b)
     if a.count~=b.count then return a.count>b.count end
@@ -239,13 +281,16 @@ local function materialClaims(items,ctx)
             local parts=keep.upToParts or {}
             local route=facts.route and tonumber(facts.route.need)
             if (tonumber(parts.route) or 0)>0 then route=parts.route end
-            local crates=tonumber(parts.crates) or 0
+            local crates=BS.KeepEnabled("keepCrates") and tonumber(parts.crates) or 0
             if route==nil and not (facts.quests and facts.quests.keepUpTo) then route=tonumber(keep.need) end
+            if not BS.KeepEnabled("keepTraining") then route=0 end
             if (route or 0)>0 or crates>0 or (tonumber(parts.stock) or 0)>0
                 or route==0 and facts.route and facts.route.needed then
                 local group=groups[item.id] or {items={},route=0,crates=0,project=0}
                 groups[item.id]=group
-                group.route=math.max(group.route,route or 0,tonumber(parts.stock) or 0,tonumber(keep.stock and keep.stock.cap) or 0)
+                if BS.KeepEnabled("keepTraining") then
+                    group.route=math.max(group.route,route or 0,tonumber(parts.stock) or 0,tonumber(keep.stock and keep.stock.cap) or 0)
+                end
                 group.crates=math.max(group.crates,crates)
                 local project=BS.ProfessionReserve(item,ctx)
                 group.project=group.project+(project and project.quantity or 0)
@@ -269,11 +314,12 @@ local function materialClaims(items,ctx)
 end
 
 function BS.BuildSupplyContext(items, ctx)
+    ctx.bandageRank=nil
     local supplies = {best={}, reserves={}}
     ctx.supplies = supplies
     ctx.questReserves = questReserves(items)
-    ctx.castReserves = castReserves(items,ctx)
-    ctx.professionReserves = professionReserves(items,ctx)
+    ctx.castReserves = BS.KeepEnabled("keepCast") and castReserves(items,ctx) or {}
+    ctx.professionReserves = BS.KeepEnabled("keepProjects") and professionReserves(items,ctx) or {}
     if BS.ActiveEvaluator()~="practical" then return end
     ctx.petFood=PetContext()
     for _, item in ipairs(items) do
@@ -301,10 +347,14 @@ function BS.BuildSupplyContext(items, ctx)
         local key = Slot(best.item)
         local reserve = supplies.reserves[key]
         if not reserve then
-            reserve={id=best.item.id,link=best.item.link,guid=best.item.guid,pools={}}
+            reserve={id=best.item.id,link=best.item.link,guid=best.item.guid,pools={},rules={}}
             supplies.reserves[key]=reserve
         end
-        reserve.pools[#reserve.pools+1] = labels[pool] or best.label or "restoration potion (type unknown)"
+        local label=labels[pool] or best.label or "restoration potion (type unknown)"
+        reserve.rules[label]=supplyRules[pool] or (pool=="pet" and "keepPet") or
+            (pool:match("^buff:") and "keepBuffs") or "keepPotions"
+        if pool=="bandage" then reserve.healing=best.strength end
+        reserve.pools[#reserve.pools+1] = label
     end
     ctx.materialClaims=materialClaims(items,ctx)
     if BS.BuildBankContext then BS.BuildBankContext(items,ctx) end
@@ -319,7 +369,8 @@ function BS.SupplyReason(item, facts, ctx)
             (not reserve.guid or reserve.guid==item.guid) then
             table.sort(reserve.pools)
             return "Carried reserve: best usable "..table.concat(reserve.pools," / ")..
-                " in your bags. Keeping this stack, even below your current tier."
+                " in your bags."..(reserve.healing and (" Restores "..reserve.healing.." health each.") or "")..
+                " Reserving one stack of "..item.count..".",reserve.rules[reserve.pools[1]]
         end
     elseif item.incoming then
         local buffInfo=BS.BuffSupplyInfo(item,facts,ctx)

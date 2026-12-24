@@ -55,6 +55,18 @@ for _,level in ipairs({1,27,60}) do
         end
     end
 end
+-- Same full bags, same stack, same settings. Bank Plan and bags should
+-- agree at each threshold, including after leaving the auctioneer.
+quote.ah,ctx.auctionAccess=3400,"field"
+assert(compare()=="V")
+ctx.auctionAccess="town"
+assert(compare()=="A")
+quote.ah=3000
+assert(compare()=="V")
+ctx.auctionAccess="open"
+assert(compare()=="A")
+ctx.auctionAccess=nil
+assert(compare()=="V")
 quote.ah,quote.age=100000,cfg.maxAge+1
 assert(compare()=="V")
 ctx.money,quote.age=100000,0
@@ -91,38 +103,18 @@ local released=BS.EvaluateUsingProvider(item,ctx,cfg,facts)
 assert(not released.split and released.letter=="A")
 print(count.." bag and bank valuation comparisons plus deposits, splits and eligibility checks passed.")
 
--- Daylight's native IsKeep normally passes only item-wide facts. Exact callers
--- can distinguish the surplus stack from the protected project stack.
-assert(loadfile(source.."/Bank.lua"))("BagSteward",BS)
+-- Keep and Stop keeping are local advice. Neither changes another addon's policy.
 local nativeKeep=false
-local bridge={IsKeep=function() return nativeKeep end}
+local function native() return nativeKeep end
+local bridge={IsKeep=native}
 DaylightUI={GetModule=function() return {ns={ItemTree=bridge}} end}
 BS.ConnectEvaluator()
-BS.char={ignored={},banked={},releasedKeeps={}}
-local held={item={id=200,bag=0,slot=1},verdict="Keep",professionReserve=5,split=true}
-local surplus={item={id=200,bag=0,slot=2},verdict="Vendor"}
+BS.char={ignored={[200]=true},banked={},releasedKeeps={}}
 local f={itemId=200}
-BS.rows={surplus,held}
-BS.bySlot={["0:1"]=held,["0:2"]=surplus}
-assert(bridge.IsKeep(f) and bridge.IsKeep(f,0,1) and not bridge.IsKeep(f,0,2))
-held.split=nil
-assert(bridge.IsKeep(f),"a fully reserved stack is protected too")
-held.verdict,held.professionReserve,held.split="Vendor",nil,true
-assert(bridge.IsKeep(f),"a mixed allocation blocks whole-stack vending")
-held.split=nil
-assert(not bridge.IsKeep(f),"two vendor stacks remain eligible")
-for _,v in ipairs({"Bank","Send to alt","DE"}) do
-    held.verdict=v
-    assert(bridge.IsKeep(f) and not bridge.IsKeep(f,0,2))
-end
+BS.rows={{item={id=200,bag=0,slot=1},verdict="Keep",professionReserve=5,split=true}}
+assert(bridge.IsKeep==native and not bridge.IsKeep(f),"no Daylight guard installed")
+BS.char.ignored[200]=nil
 BS.char.releasedKeeps[200]=true
-assert(bridge.IsKeep(f),"DE stays available for the player's own cast")
-held.verdict,held.altMailExcluded="Keep",true
-assert(bridge.IsKeep(f),"an excluded mail transfer remains on the character")
-held.altMailExcluded=nil
 nativeKeep=true
-assert(not bridge.IsKeep(f),"an explicit release overrides ordinary stale keeps")
-BS.char.releasedKeeps[200]=nil
-held.verdict="Vendor"
-assert(bridge.IsKeep(f),"Daylight's own keep is honored")
-print("Daylight seller checks passed for held and surplus copies, split stacks, native keeps and manual release.")
+assert(bridge.IsKeep(f),"release does not change Daylight's own verdict")
+print("Daylight independence checks passed.")

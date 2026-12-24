@@ -9,6 +9,7 @@ function BS.UseDaylightBadges()
 end
 
 local colors = {
+    ["?"] = { 0.80, 0.80, 0.80 },
     K = { 0.55, 0.95, 0.55 },
     V = { 1, 0.82, 0.25 },
     A = { 0.40, 0.86, 1 },
@@ -38,8 +39,7 @@ local function paint(button, info, bag)
     local showBadges = not BS.db or BS.db.daylightBagMarks ~= false
     if showBadges and info and not bags.Saved.Is(bag)
         and bags.Setting("itemTreeMarks") ~= false then
-        local facts = bags.ItemTree.Facts(info.itemID, info.hyperlink, bag)
-        letter,split = BS.BadgeLetter(facts, info, bag, button:GetID(), true)
+        letter,split = BS.BadgeLetter(bags.ItemTree.Facts, info, bag, button:GetID(), true)
     end
 
     -- Only the built-in ItemTree dot is replaced. Its separate protection in
@@ -110,7 +110,7 @@ local function selectRenderer()
     if active then return end
     local mod = DaylightUI and DaylightUI.GetModule and DaylightUI:GetModule("Bags")
     local host = mod and mod.ns
-    if not (host and host.ItemTree and host.ItemTree.Paint and host.ItemTree.Refresh and host.ItemTree.Facts
+    if not (host and host.ItemTree and host.ItemTree.Paint and host.ItemTree.Refresh
         and host.Items and host.Items.Parts and host.Setting and host.Saved and host.Saved.Is) then return end
 
     bags = host

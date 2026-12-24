@@ -1,6 +1,8 @@
 # Bag Steward
 
-Running out of space in your bags? Bag Steward protects quest items and supplies you or your alts still need, then finds the cheapest thing to drop. It compares that with the new loot and shows you which is worth keeping. Choose **Drop stack and loot** to make room or **Leave loot** to keep what you have.
+**Bags full?** Bag Steward finds the cheapest stack you can drop to make room for your loot. Choose **Drop stack and loot** to trade up in one click, or **Leave loot** if the swap would cost you money.
+
+Hover over an item to see its whole-stack value and why Bag Steward recommends keeping, selling or sending it. **You make the call.** Shift-click a stack in **Review all bags** to drop it, even if it says **Keep**. Your manual Keep stays in place for future copies.
 
 A **+** on a bag badge means the stack has more than one destination. Hover over the stack for the quantities and any outstanding requests. Split the stack before selling or mailing the surplus.
 
@@ -18,7 +20,7 @@ Review layout, advice, confirmations and controls transfer. Keeps, bank assignme
 
 Open **Review all bags** > **...** > **Bank mail overrides** to see the last 300 recorded exceptions on this character. When WoW confirms a send to the bank alt configured in Mail Steward, the report records items with a different recommendation and the reason for it. Failed sends, bank recommendations and ambiguous stacks are skipped. The report does not change your rules or send mail.
 
-Use **Actions...** or right-click a stack and choose **Always keep all copies** to protect it. Ctrl-right-click no longer toggles that choice.
+Use **Actions...** or right-click a stack and choose **Always keep all copies** to move it to the end of the drop list.
 
 ## What the letters mean
 
@@ -30,6 +32,7 @@ Use **Actions...** or right-click a stack and choose **Always keep all copies** 
 - **V** Sell it to a vendor.
 - **D** Disenchant it. The materials are expected to be worth more than the gear would sell for.
 - **X** Leftover quest item. Sell it if a vendor will pay for it, or discard it when you need room. Open **Details** to see why.
+- **?** Review a Waylaid Crate. Open **Details** to check the last auction quote and see why Bag Steward held off on recommending a sale.
 
 Bag Steward draws these letters in Baganator and Daylight bags. A **+** beside a letter means the stack has more than one destination. Open **Details** to see the quantities. Shaman spell totems have no badge and stay out of the broker’s discard suggestions.
 
@@ -43,23 +46,48 @@ Bag Steward uses the professions and supplies Alt Steward has recorded across yo
 
 Recipes have a destination, too. An **M** on a recipe means one of your alts can learn it now. Withdraw it, open **Alt deliveries** in Mail Steward, and the right character is already picked.
 
-On your bank alt, click **Bank Plan** at the bank or type `/bstew bank`. Select any stack to see who needs it, how much to save, and what you can sell.
+Click **Bank Plan** at the bank or type `/bstew bank` anywhere. On your bank alt, select any stack to see who needs it, how much to save, and what you can sell. Click **Family plan** to see the same overview your other characters open by default.
+
+**Family bank plan** compares your faction’s targets with the bank alt’s recorded stock. Select an item to see which characters need it, what they already have and how much you’re carrying. Targets include training forecasts, quest and crafting needs, open orders and bank minimums. If the bank record is over seven days old, **Last seen** shows the historical count and **Short** stays blank until you open the bank on your bank alt.
+
+At another character’s bank, click **Personal bank** to find free slots or set that character’s minimums. Switching views leaves your bank alt and mail destination unchanged.
 
 **Banker: Auto** follows Mail Steward’s designated bank alt. You can also select **On** for the character at the bank. In Baganator, the bank and bag badges use the plan for the matching stack. Select it in **Bank Plan** to see the reserve and surplus. Mail Steward 1.7.1 or later supports named recipe deliveries.
 
 ## When your bags fill up
 
+Bag Steward looks for the cheapest **whole stack** that frees a usable slot. A stack of seven bandages costs seven times the price of one. An ordinary stack comes before a Keep, even when the Keep is cheaper. If only Keeps can free the slot, **Make room** shows one **Last resort**. The same drop button works for every stack.
+
+Open **Details** or use `/bstew why` to see the recommendation, matching rules, quantities, competing needs and prices. Try `/bstew why Heavy Linen Bandage` to compare every stack or `/bstew why 0:3` for backpack slot 3. Item links and IDs work too. The short command `/bs why` works when the alias is free.
+
 **Make room** compares one carried stack with one item in the loot window. If the loot is worth 9 copper and your cheapest spare stack sells for 20, you’ll see **Leave loot** and the 11-copper difference. **Drop stack and loot** discards the carried stack shown on the card and tries to pick up the selected loot. Use the arrows on either card to compare another choice.
 
 ## What’s worth keeping?
 
-Bag Steward checks your quest log and protects profession tools. Questie, RestedXP, and Zygor can add recorded quest needs and upcoming guide turn-ins. In **Review all bags**, choose **Quest leftovers** to inspect items after a hand-in, or **Your keeps** to revisit choices you made yourself.
+Open **Settings → Keep rules** to switch individual rules on or off. **Reset Keep rules** restores the defaults. Your manual choices stay on this character. Automatic Keeps expire as soon as the reason goes away. For example, Heavy Linen Bandages can lose their Keep when you learn to use Wool Bandages and have some in your bags.
 
-We recommend **ItemTree**, by Rockjaw Bonesnapper Co. It tells Bag Steward what an item is used for. Try looking up Linen Cloth in ItemTree. You can follow it through a Bolt of Linen Cloth to the bags you can sew, then look up where to find more cloth. The default **Practical** setting uses ItemTree when available and switches to Bag Steward’s own appraisal when you play without it. Auctionator or TradeSkillMaster can supply market prices. [Get ItemTree](https://www.curseforge.com/wow/addons/itemtree)
+The **Practical** evaluator checks these groups of rules. Each entry has its own switch.
+
+- **Adventuring** covers quest items, Hearthstone, Shaman totems, spell reagents, ammunition and Windstones.
+- **Working supplies** covers best bandages, food, drinks and potions, food buffs and pet food.
+- **Crafting** covers profession tools, active crafting projects, training materials, tracked professions and intermediate materials.
+- **Other uses** covers usable gear upgrades, bag upgrades, Waylaid Crates, ready-to-use items, Darkmoon Faire, collectibles and camping, legendary items and ItemTree’s current use count.
+
+An explicit Always Keep in ItemTree is managed there. Choosing ItemTree as your evaluator uses its own verdicts.
+
+Bag Steward checks your quest log and recognizes reusable profession tools. Questie, RestedXP, and Zygor can add recorded quest needs and upcoming guide turn-ins. In **Review all bags**, choose **Quest leftovers** to inspect items after a hand-in, or **Your keeps** to revisit choices you made yourself.
+
+**Practical** starts with your bags, vendor values and available auction prices. Auctionator and TradeSkillMaster can supply market prices. Bag Steward checks the price age, fees and deposit before recommending a sale.
+
+If another character is short on materials, Bank Plan checks what the banker already has. For example, a miner can send spare Copper Bars to the banker even though Mining uses copper. Manual Keeps and materials reserved for your own projects stay with you. Use **Details** or `/bs why` to see the reason, quantities and estimated needs.
+
+If you use **Poise**, Practical marks each usable upgrade for your main scale **Keep**. Hover over the item to see the scale and gain. Equipping new gear updates the advice. You can still sell or drop the item, or turn off **Usable gear upgrades** under **Settings → Keep rules**.
+
+[ItemTree](https://www.curseforge.com/wow/addons/itemtree), by Rockjaw Bonesnapper Co., adds context about upgrades, materials and other uses. A recorded need or an explicit Always Keep can change the recommendation. To use ItemTree’s own recommendations directly, choose **ItemTree** in settings.
 
 ## Put Bag Steward on your bar
 
-A broker is a small icon or readout on a data bar. Pick **Bag Steward** to see which stack Bag Steward would give up first, how many items it holds, and what the stack is worth. Left-click for **Make room**, Alt-left-click for **Bank Plan**, or right-click for settings.
+A broker is a small icon or readout on a data bar. Pick **Bag Steward** to see which stack Bag Steward would give up first, how many items it holds, and what the stack is worth. **Shift-click to drop the displayed stack**. Left-click for **Make room**, Alt-left-click for **Bank Plan**, or right-click for settings.
 
 Broker Steward brings your existing position over automatically. If a slot in another display is empty after updating, select the new name above.
 
@@ -77,7 +105,7 @@ The **Profiles** window automatically matches **Daylight**, **Ellesmere UI** or 
 
 ### Setup and controls
 
-Open settings from the broker, the **…** menu in the bag review, or `/bstew options`. Settings include the optional Ctrl+D binding for **Make room**, automatic opening at vendors and the auction house, the minimap button, and confirmations for selling or dropping a stack.
+Open settings from the broker, the **…** menu in the bag review, or `/bstew options`. Turn off **Show advice on bag tooltips** to hide the extra lines in your bags. Settings also include the optional Ctrl+D binding for **Make room**, automatic opening at vendors and the auction house, the minimap button, and confirmations for selling or dropping a stack.
 
 | Command | Opens or updates |
 | --- | --- |
@@ -93,7 +121,7 @@ Open settings from the broker, the **…** menu in the bag review, or `/bstew op
 
 **Review all bags** lets you filter or sort stacks by item, route, quantity, or value. **Expand** shows the vendor, auction, and disenchant estimates side by side. Right-click a carried item for **Details**, **Always keep all copies**, or **Mark as Bank**. **Triage keeps** shows why you are holding each stack. **Kept items** includes automatic recommendations. **Your keeps** shows your explicit choices. Manual keeps apply to copies of that item on this character.
 
-At a merchant, use **Sell stack** on the item you want to sell. Ctrl-click uses your sell confirmation setting. Ctrl-Shift-click sells the selected stack immediately. At the auction house, **Search AH** starts an exact-name search when Auctionator is available. An enchanter can choose **Disenchant item…** to review a specific piece of gear before casting. Bag Steward rechecks the stack when you act. Overriding a Keep to drop that stack requires confirmation.
+At a merchant, use **Sell stack** on the item you want to sell. Ctrl-click uses your sell confirmation setting. Ctrl-Shift-click sells the selected stack immediately. At the auction house, **Search AH** starts an exact-name search when Auctionator is available. An enchanter can choose **Disenchant item…** to review a specific piece of gear before casting. Bag Steward rechecks the stack when you act. By default, **Drop stack** acts immediately. **Confirm stack drops** adds the same prompt for every stack. Shift-click the **Drop stack** button to skip that optional prompt. WoW may still show its own prompts.
 
 With Alt Steward, the gear and spare-bag checks compare transferable items with eligible characters on the same realm and faction. A bag recommendation shows the slot gain. Use the right-click keep-here option to take an upgrade out of outgoing mail. With Mail Steward you can review the named recipient at the mailbox before sending.
 
@@ -101,7 +129,7 @@ With Alt Steward, the gear and spare-bag checks compare transferable items with 
 
 Bag Steward can reserve ordinary materials for active quests and upcoming item objectives in your loaded RestedXP or Zygor guide. The same requirement reported by two sources counts once. If a stack holds both required and spare items, split the excess before selling. **Quest leftovers** shows the quest evidence behind a recommendation. Completing a quest can release its reserve while another active quest still needs the same item.
 
-With ItemTree, Practical also compares carried supplies such as food, water, and restoration potions. The strength and quantity you actually have matter. Your last usable stack can still earn a **K**. Profession tools and explicit keeps have their own protections. You can also choose ItemTree’s own verdicts or **Bag Steward appraisal** in settings.
+With ItemTree, Practical also compares carried supplies such as food, water, and restoration potions. The strength and quantity you actually have matter. Your last usable stack can still earn a **K**. Bag Steward leaves other addons’ automatic sale rules alone. You can also choose ItemTree’s own verdicts or **Bag Steward appraisal** in settings.
 
 ### Bank space and partial stacks
 
@@ -113,7 +141,7 @@ Bag Steward supplies a corner widget for matching stacks in your bags and, when 
 
 ### Pricing in Bag Steward appraisal
 
-These estimates apply to the built-in financial appraisal, including when Practical runs without ItemTree. The review shows values for the whole stack.
+These estimates apply to **Practical** and **Bag Steward appraisal**. The review shows values for the whole stack.
 
 Sources:
 
@@ -134,9 +162,17 @@ TSM's regional sale rate is used as a *per-listing proxy*. Without it, the assum
 
 A deposit is refunded on success; it is charged as a cost only when the modeled listing fails. At the AH, the game deposit API is tried using the actual item location/count and selected duration. Otherwise, the displayed estimate is the greater of a configurable 1s floor or 15% / 30% / 60% of vendor value for 12h / 24h / 48h. This fallback is an assumption, not a claim about current server rules. A valid game deposit of zero stays zero. The default AH cut is 5%; configure it if your market differs.
 
-Default hourly time value is **600 + 8 × (level − 1)² copper** (about 29s/hour at level 18). This is adjustable, not observed income. Handling takes 15 modeled seconds per listing. At 75–100% general-bag occupancy, an extra holding penalty grows from zero to two minutes of that hourly value.
+Default hourly time value is **600 + 8 × (level − 1)² copper** (about 29s/hour at level 18). Handling takes 15 modeled seconds per listing. By default, an auction must beat the vendor by **1s or 25% of the stack's vendor value**, whichever is greater.
 
-AH must beat vendor by at least **1s or 25% of vendor value**, whichever is greater. That hurdle grows up to threefold under bag pressure. An unaffordable deposit blocks an AH recommendation. Settings expose the time value, hurdle, sale-rate fallback, attempts, duration, AH cut, deposit floor and acceptable scan age.
+Once your general bags are more than 75% full, Bag Steward weighs how far you have to carry the stack. Both penalties increase gradually. At full bags they reach these limits.
+
+| Where you are | Minimum auction gain | Time charged for carrying the stack |
+| --- | --- | --- |
+| Out adventuring or location unknown | 3× your minimum | 2 minutes |
+| Near an auction house | 2× your minimum | 1 minute |
+| Auction house open | Your minimum | None |
+
+Bag Steward recognizes your faction’s capitals, the Crossroads, Booty Bay, Gadgetzan, Everlook and the market on Zephras Isle. Open the auction house anywhere to get the lowest threshold. Check **Details** for the minimum gain and holding cost. The deposit, sale chance, price age, fees and listing time still matter.
 
 For gear, Auctionator's expected disenchant value is preferred, with TSM **destroy** as fallback. DE net uses an 85% materials realization allowance, the assumed AH cut and five seconds per cast. Materials price age is unknown. Disenchant recommendations require the spell and eligible equipment. The client checks your skill and the item when you cast.
 

@@ -82,7 +82,11 @@ function BS.LootAppraisal(loot)
 end
 
 function BS.GuidanceAdvice(row, incoming, waiting)
-    if not row then return "No unprotected stack is available to drop.", "Review all bags", "neutral", "review" end
+    if not row then return "No eligible stack can free this slot.", "Review all bags", "neutral", "review" end
+    if row.lastResort then
+        return row.reason or "Only kept stacks can make room.",
+            row.unknown and "Last resort · Value unknown" or "Last resort · Cheapest Keep", "caution", nil
+    end
     if not incoming then
         if (BS.free or 0)>0 and not waiting then return "There is space in your bags.", "Review all bags", "neutral", "review" end
         if row.unknown or waiting then return "Inspect the item before giving up a stack.", "Check item details", "caution", "details" end
@@ -147,7 +151,8 @@ local function PaintCard(card,row,width,empty)
     card.price:SetText(known and (GetCoinTextureString and GetCoinTextureString(math.floor(row.loss+.5)) or BS.Money(row.loss)) or (row and "Value unknown" or ""))
     card.source:SetText(row and ("Whole stack · "..(row.priceSource or row.providerLabel or "Appraisal")) or "")
     local reason=row and row.reason~=row.verdict and row.reason or ""
-    if row and row.auctionGain and row.auctionThreshold and (row.letter=="V" or row.letter=="A") then
+    if row and row.auctionGain and row.auctionThreshold and not row.quoteStale and not row.depositUnaffordable
+        and (row.letter=="V" or row.letter=="A") then
         reason="Auction gain after costs: "..BS.Money(row.auctionGain)..
             "\nMinimum gain: "..BS.Money(math.ceil(row.auctionThreshold))
     end
@@ -238,14 +243,14 @@ local function PaintGuidance(f,row,incoming,waiting)
     f:SetScale(math.min(1,(UIParent:GetWidth()-24)/width,(UIParent:GetHeight()-24)/height))
     local cardWidth=comparing and 286 or width-32
     f.carriedCard:SetHeight(cardHeight);f.incomingCard:SetHeight(cardHeight)
-    PaintCard(f.carriedCard,row,cardWidth,"No unkept stack")
+    PaintCard(f.carriedCard,row,cardWidth,"No eligible stack")
     f.carriedCard:Show()
     f.carriedCard:ClearAllPoints();f.carriedCard:SetPoint("TOPLEFT",16,-125)
     f.incomingCard:SetShown(comparing)
     PaintCard(f.incomingCard,incoming,cardWidth)
     f.incomingCard:ClearAllPoints();f.incomingCard:SetPoint("TOPLEFT",318,-125)
     local body,title,tone,action=BS.GuidanceAdvice(row,incoming,waiting)
-    local canDrop=row~=nil and row.item.loaded and not BS.IsKept(row) and not InCombatLockdown() and not BS.pendingDisposal
+    local canDrop=row~=nil and row.item.loaded and not InCombatLockdown() and not BS.pendingDisposal
     if action=="drop" and not canDrop then
         title=BS.pendingDisposal and "Waiting for the bag update" or "Drop unavailable"
         body=InCombatLockdown() and "You can review these items during combat." or "Bag Steward is waiting for the item details to update."
@@ -273,11 +278,8 @@ local function PaintGuidance(f,row,incoming,waiting)
 end
 
 function BS.GuidanceCandidates(need)
-    local rows = {}
-    for _, row in ipairs(BS.ranked or {}) do
-        if not need or BS.LootDropHelps(row.item, need) then rows[#rows+1] = row end
-    end
-    return rows
+    if need then return BS.Rank(BS.rows, true, need) end
+    return BS.ranked or {}
 end
 
 -- Work in UIParent units, including when the loot skin uses its own scale.
@@ -330,16 +332,42 @@ local function FinishDrag(f)
     PlaceHelper(f)
 end
 
+-- A slot can unlock without a bag update. Only re-read the loot while
+-- this visit is unresolved. Never retry a drop or pickup.
+local function recheckLoot()
+    if BS.lootRecheck then return end
+    local visit = BS.lootSession
+    local token = {}
+    BS.lootRecheck = token
+    for _,delay in ipairs({.2,.75,1.5}) do
+        C_Timer.After(delay,function()
+            if BS.lootRecheck==token and BS.lootOpen and BS.lootSession==visit
+                and BS.db.lootHelper and not BS.guidanceDismissed then
+                BS.RefreshGuidance()
+            end
+        end)
+    end
+end
+
 function BS.RefreshGuidance(nextCandidate, nextLoot)
     local f = BS.loot
     if not f or not BS.initialized then return end
-    local needs, waiting = BS.ReadBlockedLoot()
+    local needs, waiting, unsettled, hasItem = BS.ReadBlockedLoot()
     if f.lootSession~=BS.lootSession then f.skipped={}; f.candidateChosen=nil end
     for n=#needs,1,-1 do
         if SameLoot(needs[n],f.skipped[needs[n].slot]) then table.remove(needs,n) end
     end
-    local automatic = BS.db.lootHelper and BS.lootOpen and not BS.guidanceDismissed and
-        ((BS.free or 1)==0 or BS.inventoryFull) and (#needs>0 or waiting)
+    local watching = BS.db.lootHelper and BS.lootOpen and not BS.guidanceDismissed
+        and ((BS.free or 1)==0 or BS.inventoryFull)
+    if watching and #needs==0 and (unsettled or waiting) then
+        recheckLoot()
+    else
+        BS.lootRecheck=nil
+    end
+    -- A full-bag error can disagree with estimated stack space or arrive
+    -- while a slot is locked. Offer the carried stack alone in that case.
+    local rejected = BS.inventoryFull and hasItem and not next(f.skipped) and #needs==0
+    local automatic = watching and (#needs>0 or waiting or rejected)
     if not BS.guidanceManual and not automatic then
         -- A deletion can briefly make every remaining drop fit. Let the
         -- next bag update reopen this visit once the pickup uses that slot.
@@ -374,10 +402,14 @@ function BS.RefreshGuidance(nextCandidate, nextLoot)
     end
     f.candidateIndex=index
     local row = candidates[index]
-    f.row, f.need = row, need
+    f.row, f.need, f.firstCandidate = row, need, candidates[1]
     f.target = row and BS.Copy(row.item) or nil
     local incoming = need and BS.LootAppraisal(need)
-    PaintGuidance(f,row,incoming,waiting)
+    PaintGuidance(f,row,incoming,waiting or rejected)
+    if rejected then
+        f.adviceTitle:SetText("Bags full")
+        f.advice:SetText("WoW couldn't put the loot in your bags. If you drop a stack, click the loot again.")
+    end
     PlaceHelper(f)
     if BS.lootOpen and not BS.char.lootPosition and (not f:IsShown() or f.placedSession~=BS.lootSession) then
         -- A skin may finish moving the loot frame after LOOT_OPENED.
@@ -434,9 +466,9 @@ function BS.CreateGuidance()
         -- Use the target that was actually displayed, not the new top of a rescan.
         if f.row and Same(f.target,f.row.item) then
             if IsShiftKeyDown() or not BS.db.confirmDrop then BS.QuickDropShown(f.target,f.need)
-            else BS.RequestAction(f.row,false,f.need,nil,f.need) end
+            else BS.RequestAction(f.row,false,f.need,f.need) end
         end
-    end,"Discard the displayed whole stack. Shift-click skips an enabled drop confirmation.")
+    end,"Discard the displayed whole stack. Shift-click skips the optional drop confirmation.")
     f.drop:SetPoint("BOTTOMLEFT",13,9)
     f.actions=Control(f.carriedCard,"Actions...",98,27,function(self)
         if f.row then BS.ShowItemMenu(f.row,self) end
@@ -460,18 +492,8 @@ function BS.CreateGuidance()
             f:Hide()
             return
         end
-        -- A locked drop may become available without a bag update.
         BS.guidanceManual=false
         BS.RefreshGuidance()
-        local session=BS.lootSession
-        for _,delay in ipairs({.2,.75,1.5}) do
-            C_Timer.After(delay,function()
-                if BS.lootOpen and BS.lootSession==session and BS.db.lootHelper
-                    and not BS.guidanceDismissed and not f:IsShown() then
-                    BS.RefreshGuidance()
-                end
-            end)
-        end
     end,"Leave the displayed item in the loot window.")
     f.leave:SetPoint("BOTTOMLEFT",13,9)
     f.detailsButton=Control(f,"Item details",93,23,function() if f.row then BS.ShowDetails(f.row,f) end end)
@@ -529,15 +551,11 @@ end
 function BS.SetupGuidance()
     BS.TakeReviewBinding()
     local events = CreateFrame("Frame")
-    for _,name in ipairs({"LOOT_OPENED","LOOT_CLOSED","PLAYER_REGEN_ENABLED","UPDATE_BINDINGS","PLAYER_ENTERING_WORLD"}) do
+    for _,name in ipairs({"PLAYER_REGEN_ENABLED","UPDATE_BINDINGS","PLAYER_ENTERING_WORLD"}) do
         events:RegisterEvent(name)
     end
-    events:SetScript("OnEvent",function(_,event)
-        if event=="LOOT_OPENED" then
-            BS.guidanceDismissed=false
-            if BS.loot then BS.loot.target=nil; BS.loot.candidateChosen=nil end
-        elseif event=="LOOT_CLOSED" then BS.guidanceManual=false; BS.guidanceDismissed=false
-        else BS.TakeReviewBinding() end
+    events:SetScript("OnEvent",function()
+        BS.TakeReviewBinding()
         BS.QueueScan()
     end)
 end

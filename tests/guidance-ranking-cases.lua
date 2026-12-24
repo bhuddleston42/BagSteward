@@ -55,5 +55,26 @@ return function(BS, env)
     BS.char.ignored[90001]=true
     BS.Scan()
     check(BS.loot.target.id==1372,"a protected cheaper item is excluded from recommendations")
+    BS.char.ignored[1372]=true
+    BS.Scan()
+    check(BS.loot.row.lastResort and BS.loot.row.ignored and BS.loot.target.id==90001,"only Keeps left shows the cheapest Keep")
+    check(#BS.ranked==1 and not BS.bySlot["0:1"].lastResort,"only the one last resort is offered without changing the item")
+    local confirm=BS.db.confirmDrop
+    BS.db.confirmDrop=true
+    PopupData=nil
+    BS.loot.drop.scripts.OnClick(BS.loot.drop,"LeftButton")
+    check(PopupData and PopupData.target.id==90001 and not PopupDetail:find("Override",1,true),"opt-in confirmation treats a Keep like any other stack")
+    PopupData=nil
+    BS.char.ignored[1372]=nil
+    BS.Scan()
+    check(BS.loot.target.id==1372 and not BS.loot.row.lastResort,"ordinary option displaces a last resort on the next scan")
     check(env.counts()==before,"scanning, reopening and paging never dispose of any item")
+    BS.char.ignored[1372]=true
+    BS.db.confirmDrop=false
+    BS.Scan()
+    BS.loot.drop.scripts.OnClick(BS.loot.drop,"LeftButton")
+    check(not PopupData and env.counts()==before+1 and not items[1] and items[2] and BS.char.ignored[90001],"one click discards only the cheapest Keep with no special prompt")
+    BS.db.confirmDrop=confirm
+    BS.char.ignored[1372]=nil
+    BS.pendingDisposal=nil
 end
