@@ -1,6 +1,9 @@
 -- Generated from CHANGELOG.md by tools/release-notes.cjs --write.
 local addon, ns = ...
 local notes = {
+    {"version", "0.9.1"},
+    {"heading", "Fixed"},
+    {"item", "Fixed stuttering when unrelated item data loaded or nearby characters cast spells. Bag advice still updates when missing item details arrive."},
     {"version", "0.9.0"},
     {"heading", "New"},
     {"item", "Open Bank Plan on any character to check shared stock and see who needs it. Older counts are marked Last seen. You can still plan space at your own bank."},
@@ -15,8 +18,6 @@ local notes = {
     {"item", "Make room catches more bags-full errors and checks again when loot takes a moment to unlock."},
     {"item", "A possible profession use no longer reserves your entire stack when another character needs materials. Your own projects still get their share first."},
     {"item", "Daylight and Baganator mark Waylaid Crates needing review with ?. Check Details for the age of the auction quote. Bag Steward leaves Daylight’s ItemTree Keep decisions alone."},
-    {"version", "0.8.1"},
-    {"item", "Hover over a stack with a + badge to see the split and which characters need supplies. Passive guide steps for quests ten or more levels below you no longer reserve materials. Accepted quests and current steps stay protected."},
 }
 function ns.ShowWhatsNew()
     LibStub("StewardProfiles-1.0"):ShowNews(addon, "Bag Steward", notes)

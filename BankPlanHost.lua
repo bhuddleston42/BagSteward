@@ -344,15 +344,11 @@ local function sharedStock(banker,bank)
     return cfg,known,observed,bagsIncluded
 end
 
-local requestedNames={}
 local function itemName(id,labels)
-    local name=labels[id] or (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id))
+    local name=(labels and labels[id]) or (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id))
     if name then return name end
     -- Core refreshes the view on item data events. Request each miss once.
-    if not requestedNames[id] and C_Item and C_Item.RequestLoadItemDataByID then
-        requestedNames[id]=true
-        C_Item.RequestLoadItemDataByID(id)
-    end
+    if BS.WaitForItem then BS.WaitForItem(id) end
     return "Item #"..id
 end
 
@@ -698,7 +694,7 @@ function P.Refresh()
     P.plan.targets={}
     for id,n in pairs(needs) do
         if n>0 then
-            local name=(C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or ("Item #"..id)
+            local name=itemName(id)
             P.plan.targets[#P.plan.targets+1]=("%s: %d forecast, %d stocked, %d reserved"):format(name,n,stock[id] or 0,P.plan.allocated[id] or 0)
         end
     end

@@ -2,6 +2,17 @@ local _, BS = ...
 BS.rows, BS.ranked, BS.bySlot = {}, {}, {}
 BS.bagRevision = 0
 
+-- Item data is broadcast for the whole client. Only a cache miss we
+-- actually observed can complete a pending appraisal.
+local waitingForItem = {}
+function BS.WaitForItem(id)
+    if not id or waitingForItem[id] then return end
+    waitingForItem[id] = true
+    if C_Item and C_Item.RequestLoadItemDataByID then
+        C_Item.RequestLoadItemDataByID(id)
+    end
+end
+
 function BS.Print(text)
     if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cff88ccffBag Steward:|r " .. text) end
 end
@@ -87,9 +98,7 @@ function BS.ReadItem(bag, slot)
     end
     item.tool = BS.IsProfessionTool(item.id, item.classID, item.subClassID)
     item.gear = BS.IsDisenchantGear(item)
-    if not item.loaded and C_Item and C_Item.RequestLoadItemDataByID then
-        C_Item.RequestLoadItemDataByID(item.id)
-    end
+    if not item.loaded then BS.WaitForItem(item.id) end
     return item
 end
 
@@ -136,6 +145,7 @@ function BS.ReadBlockedLoot(onlySlot)
                         session = BS.lootSession, sourceKey = BS.LootSourceKey(slot),
                     }
                 else
+                    if id then BS.WaitForItem(id) end
                     waiting = true
                 end
             end
@@ -521,6 +531,15 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
         return
     end
     if not BS.initialized then return end
+    if event == "ITEM_DATA_LOAD_RESULT" or event == "GET_ITEM_INFO_RECEIVED" then
+        if not waitingForItem[arg1] or arg2 == false then return end
+        -- A premature or duplicate success must not start another request loop.
+        local getInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
+        if getInfo and not getInfo(arg1) then return end
+        waitingForItem[arg1] = nil
+        BS.QueueScan()
+        return
+    end
     if event == "PLAYER_LOGIN" then
         BS.CreateUI(); BS.RegisterIntegrations(); BS.WatchQuestGuide(); BS.ConnectEvaluator(); BS.Scan()
         if BS.SetupGuidance then BS.SetupGuidance() end
@@ -557,8 +576,9 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
             BS.QueueScan()
         end
     elseif event:match("^UNIT_SPELLCAST_") then
+        if arg1~="player" or arg3~=13262 then return end
         local entry=BS.pendingDisposal
-        if arg1=="player" and arg3==13262 and entry and entry.action=="Disenchanted" then
+        if entry and entry.action=="Disenchanted" then
             if event=="UNIT_SPELLCAST_START" then entry.castGUID=arg2
             elseif entry.castGUID==arg2 then
                 if event=="UNIT_SPELLCAST_SUCCEEDED" then

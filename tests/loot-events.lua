@@ -26,6 +26,30 @@ return function(BS,check,timers,items,data)
         end
         error("rechecks did not stop")
     end
+    do
+        local before=#timers
+        for i=1,533 do fire("ITEM_DATA_LOAD_RESULT",i,true) end
+        fire("GET_ITEM_INFO_RECEIVED",1,true)
+        fire("UNIT_SPELLCAST_SUCCEEDED","target","other",13262)
+        fire("UNIT_SPELLCAST_START","player","other",1234)
+        check(#timers==before,"unrelated item and spell traffic must not rescan inventory")
+        local requests=0
+        local request=C_Item.RequestLoadItemDataByID
+        C_Item.RequestLoadItemDataByID=function() requests=requests+1 end
+        local old=data[1]
+        data[1]=nil
+        BS.ReadItem(0,1); BS.ReadItem(0,1)
+        fire("ITEM_DATA_LOAD_RESULT",1,false)
+        fire("GET_ITEM_INFO_RECEIVED",1,true)
+        check(requests==1 and #timers==before,"unresolved items do not loop")
+        data[1]=old
+        fire("ITEM_DATA_LOAD_RESULT",1,true)
+        check(#timers==before+1,"a resolved carried item wakes the scanner")
+        drain()
+        fire("GET_ITEM_INFO_RECEIVED",1,true)
+        check(#timers==0,"a duplicate completion cannot restart a scan")
+        C_Item.RequestLoadItemDataByID=request
+    end
     local function hideSeen()
         return f:IsShown() and f.need and f.need.id==783 and f.row
     end
