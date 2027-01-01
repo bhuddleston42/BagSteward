@@ -16,6 +16,7 @@ BS.keepRules = {
     { "ignoreTools", "Profession tools", "Reusable tools, fishing poles and rods." },
     { "keepHearth", "Hearthstone", "Your return trip." },
     { "keepTotems", "Shaman totems", "The four reusable spell requirements." },
+    { "keepActionBar", "Action bar items", "Items placed on your bars or identified by item macros." },
     { "keepCast", "Spell reagents", "Supplies for spells you know." },
     { "keepProjects", "Active crafting projects", "Materials reserved by Profession Steward." },
     { "keepGear", "Usable gear upgrades", "Upgrades you can equip now, identified by Poise or ItemTree." },
@@ -223,7 +224,7 @@ end
 -- Sources describe their use of this physical stack. Only this allocator assigns
 -- its units and writes the verdict consumed by badges, bank, mail and actions.
 local claimPriority = {
-    spellFocus=0, excluded=1, release=2, manualKeep=3, manualBank=4, tool=5, quest=6,
+    spellFocus=0, excluded=1, release=2, manualKeep=3, manualBank=4, actionBar=4.5, tool=5, quest=6,
     order=7, cast=7.5, project=8, floor=9, transfer=10, supply=11, obsolete=12,
     providerKeep=13, storage=14, bankAward=14, sale=15,
 }
@@ -480,6 +481,11 @@ function BS.ProtectClaims(claims,item,ctx,cfg,storage)
     if ctx.ignored and ctx.ignored[item.id] then
         claims[#claims+1]={kind="manualKeep",route="Keep",fields={ignored=true},
             reason="K* Always keep applies to every copy on this character."}
+    end
+    if BS.KeepEnabled("keepActionBar",cfg) and ctx.actionItems and ctx.actionItems[item.id] then
+        local source=ctx.actionItems[item.id]
+        claims[#claims+1]={kind="actionBar",rule="keepActionBar",route="Keep",
+            reason=type(source)=="string" and ("Used by "..source..".") or "Assigned to an action bar."}
     end
     local cast=ctx.castReserves and ctx.castReserves[tostring(item.bag)..":"..tostring(item.slot)]
     if BS.KeepEnabled("keepCast",cfg) and cast and cast.id==item.id and cast.count==item.count and cast.link==item.link then

@@ -313,7 +313,73 @@ local function materialClaims(items,ctx)
     return result
 end
 
+-- Index the game's action slots, including paged bars. A macro counts only
+-- when the client resolves an item link. Spell IDs can overlap item IDs.
+local actionSlots, actionItems, pendingBars
+local function actionItem(slot)
+    local ok,kind,id=pcall(GetActionInfo,slot)
+    if not ok or not Plain(kind) or not Plain(id) or type(id)~="number" or id<=0 then return end
+    if kind=="item" then return id end
+    if kind=="macro" and GetMacroItem then
+        local found,_,link=pcall(GetMacroItem,id)
+        if found and Plain(link) and type(link)=="string" then
+            local item=link:match("item:(%d+)")
+            if item then
+                local okName,name=pcall(GetMacroInfo,id)
+                if not okName or not Plain(name) or type(name)~="string" or name=="" then name="#"..id end
+                return tonumber(item),name:gsub("|","||")
+            end
+        end
+    end
+end
+
+local function reference(slot)
+    local id,macro=actionItem(slot)
+    if not id then return end
+    local source="action bar slot "..slot
+    if macro then source=source.." (macro "..macro..")" end
+    return id,source
+end
+
+local function barItems()
+    if not actionItems then
+        actionItems,actionSlots={},{}
+        if GetActionInfo then
+            for slot=1,MAX_ACTION_BUTTONS or 180 do
+                local id,source=reference(slot)
+                if id then
+                    actionSlots[slot]={id=id,source=source}
+                    actionItems[id]=actionItems[id] and (actionItems[id]..", "..source) or source
+                end
+            end
+        end
+    end
+    return actionItems
+end
+
+function BS.ActionBarChanged(slot)
+    if not BS.KeepEnabled("keepActionBar") then actionItems=nil; return end
+    if pendingBars then actionItems=nil; return end
+    if slot and slot>0 and actionItems and GetActionInfo then
+        local id,source=reference(slot)
+        local old=actionSlots[slot]
+        if (not id and not old) or (old and old.id==id and old.source==source) then return end
+    end
+    actionItems=nil
+    pendingBars=true
+    -- Coalesce rebuilds. A move or macro rename changes the explanation.
+    C_Timer.After(0.1,function()
+        pendingBars=nil
+        if not BS.KeepEnabled("keepActionBar") or not BS.context then return end
+        local old,new=BS.context.actionItems or {},barItems()
+        for id,source in pairs(old) do if new[id]~=source then BS.QueueScan();return end end
+        for id in pairs(new) do if not old[id] then BS.QueueScan();return end end
+    end)
+end
+
 function BS.BuildSupplyContext(items, ctx)
+    if BS.KeepEnabled("keepActionBar") then ctx.actionItems=barItems()
+    else ctx.actionItems=nil; actionItems=nil end
     ctx.bandageRank=nil
     local supplies = {best={}, reserves={}}
     ctx.supplies = supplies

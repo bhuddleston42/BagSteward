@@ -1,4 +1,5 @@
 set -eu
+lua5.1 tests/checks.lua . tests action-items
 lua5.1 tests/checks.lua . tests loot-events
 lua5.1 tests/auction-location.lua .
 for test in checks supply-checks future-bank-checks pet-food-checks food-buff-checks; do lua5.1 "tests/$test.lua" .; done

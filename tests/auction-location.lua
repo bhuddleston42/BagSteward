@@ -11,7 +11,7 @@ C_Timer={After=function(_,fn) queue[#queue+1]=fn end,NewTicker=function(_,fn)
     ticker={tick=fn,Cancel=function(self) assert(self==ticker); ticker=nil end}
     return ticker
 end}
-for _,file in ipairs({"Engine","Prices","Providers","Core"}) do
+for _,file in ipairs({"Engine","Prices","Providers","Supplies","Core"}) do
     assert(loadfile(arg[1].."/"..file..".lua"))("BagSteward",BS)
 end
 local cfg=BS.Copy(BS.defaults)

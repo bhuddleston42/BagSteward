@@ -158,6 +158,12 @@ for _,file in ipairs({"Engine.lua","Prices.lua","QuestNeeds.lua","Providers.lua"
 end
 local checks=0
 local function check(ok,message) assert(ok,message);checks=checks+1 end
+if arg[3]=="action-items" then
+    assert(loadfile(arg[2].."/action-items.lua"))()(BS,check,timers,items)
+    check(deletions==0 and sales==0 and not cursor,"advice never initiates item actions")
+    print(("Passed %d action bar checks."):format(checks))
+    return
+end
 if arg[3]=="loot-events" then
     assert(loadfile(arg[2].."/loot-events.lua"))()(BS,check,timers,items,itemData)
     check(deletions==0 and sales==0 and not cursor,"loot updates never initiate item actions")

@@ -531,6 +531,10 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
         return
     end
     if not BS.initialized then return end
+    if event=="ACTIONBAR_SLOT_CHANGED" or event=="UPDATE_MACROS" then
+        BS.ActionBarChanged(event=="ACTIONBAR_SLOT_CHANGED" and arg1 or nil)
+        return
+    end
     if event == "ITEM_DATA_LOAD_RESULT" or event == "GET_ITEM_INFO_RECEIVED" then
         if not waitingForItem[arg1] or arg2 == false then return end
         -- A premature or duplicate success must not start another request loop.
@@ -545,6 +549,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
         if BS.SetupGuidance then BS.SetupGuidance() end
         BS.Print("Ready. /bstew opens review; /bstew options opens settings. Advice only until you click an action.")
     elseif event == "PLAYER_ENTERING_WORLD" then
+        BS.ActionBarChanged()
         BS.atAH = false
         BS.QueueScan()
     elseif event == "MERCHANT_SHOW" then
@@ -599,6 +604,7 @@ end)
 for _, event in ipairs({"ADDON_LOADED", "PLAYER_LOGIN", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED",
     "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA", "PLAYER_CONTROL_LOST", "PLAYER_CONTROL_GAINED",
     "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT", "PLAYER_REGEN_ENABLED",
+    "ACTIONBAR_SLOT_CHANGED", "UPDATE_MACROS",
     "PLAYER_MONEY", "PLAYER_LEVEL_UP", "SPELLS_CHANGED", "QUEST_LOG_UPDATE",
     "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN",
     "MERCHANT_SHOW", "MERCHANT_CLOSED", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
