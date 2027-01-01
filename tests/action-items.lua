@@ -36,7 +36,7 @@ return function(BS,check,timers,items)
     check(row(1).verdict=="Vendor" and row(2).verdict=="Keep","only an item button counts, including the last bar")
     check(row(2).reason:find("action bar",1,true) and BS.DetailText(row(2)):find("Action bar items",1,true),"explain the Keep rule")
     check(BS.BadgeLetter(nil,items[2],0,2,true)=="K","bag badge reflects the same decision")
-    check(row(2).reason:find("slot 180"),"identify the actual paged slot")
+    check(row(2).reason:find("slot 180") and row(2).reason:find("inactive pages"),"identify the actual paged slot")
     local n=reads
     BS.Scan(); BS.Scan()
     check(reads==n,"bag scans reuse action data")

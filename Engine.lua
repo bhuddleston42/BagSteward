@@ -485,7 +485,7 @@ function BS.ProtectClaims(claims,item,ctx,cfg,storage)
     if BS.KeepEnabled("keepActionBar",cfg) and ctx.actionItems and ctx.actionItems[item.id] then
         local source=ctx.actionItems[item.id]
         claims[#claims+1]={kind="actionBar",rule="keepActionBar",route="Keep",
-            reason=type(source)=="string" and ("Used by "..source..".") or "Assigned to an action bar."}
+            reason=type(source)=="string" and ("Assigned to "..source..". Slots include inactive pages.") or "Assigned to an action bar."}
     end
     local cast=ctx.castReserves and ctx.castReserves[tostring(item.bag)..":"..tostring(item.slot)]
     if BS.KeepEnabled("keepCast",cfg) and cast and cast.id==item.id and cast.count==item.count and cast.link==item.link then
